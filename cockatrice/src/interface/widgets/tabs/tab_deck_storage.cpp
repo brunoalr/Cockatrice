@@ -15,9 +15,11 @@
 #include "../dialogs/dlg_sync_conflict.h"
 #include "../dialogs/dlg_sync_onboarding.h"
 #include "../interface/widgets/server/remote/remote_decklist_tree_widget.h"
+#include "../interface/widgets/utility/device_files.h"
 #include "../interface/widgets/utility/get_text_with_max.h"
 #include "../interface/widgets/utility/non_blocking_dialogs.h"
 #include "abstract_client.h"
+#include "deck_save_prompt.h"
 #include "libcockatrice/protocol/pb/commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
 #include "libcockatrice/protocol/pb/session_commands.pb.h"
@@ -221,6 +223,21 @@ TabDeckStorage::TabDeckStorage(TabSupervisor *_tabSupervisor,
     aOpenDecksFolder->setIcon(qApp->style()->standardIcon(QStyle::SP_DirOpenIcon));
     connect(aOpenDecksFolder, &QAction::triggered, this, &TabDeckStorage::actOpenDecksFolder);
 
+    const bool deviceFoldersOutOfReach = !SettingsCache::instance().canReachDeviceFolders();
+    aImportDeck = new QAction(this);
+    aImportDeck->setIcon(loadThemedIcon(QStringLiteral("icons/arrow_to_bottom")));
+    aImportDeck->setVisible(deviceFoldersOutOfReach);
+    connect(aImportDeck, &QAction::triggered, this, [this] { DeckSavePrompt::importFromDevice(this, {}); });
+    aExportDeck = new QAction(this);
+    aExportDeck->setIcon(loadThemedIcon(QStringLiteral("icons/arrow_to_top")));
+    aExportDeck->setVisible(deviceFoldersOutOfReach);
+    aExportDeck->setEnabled(false);
+    connect(aExportDeck, &QAction::triggered, this, &TabDeckStorage::actExportLocalDeck);
+    connect(localDirView->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        aExportDeck->setEnabled(
+            !DeviceFiles::singleSelectedFile(localDirView->selectionModel(), localDirModel).isEmpty());
+    });
+
     // Right side actions
     aOpenRemoteDeck = new QAction(this);
     aOpenRemoteDeck->setIcon(loadThemedIcon(QStringLiteral("icons/pencil")));
@@ -266,6 +283,8 @@ TabDeckStorage::TabDeckStorage(TabSupervisor *_tabSupervisor,
     // A tab has no file manager to show a folder in.
     leftRightmostToolBar->addAction(aOpenDecksFolder);
 #endif
+    leftRightmostToolBar->addAction(aImportDeck);
+    leftRightmostToolBar->addAction(aExportDeck);
 
     rightToolBar->addAction(aOpenRemoteDeck);
     rightToolBar->addAction(aDownload);
@@ -337,6 +356,8 @@ void TabDeckStorage::retranslateUi()
     aSyncReset->setText(tr("Reset sync direction"));
     aDeckHistory->setText(tr("Version history"));
     renderSyncStatus();
+    aImportDeck->setText(tr("Import from device..."));
+    aExportDeck->setText(tr("Export to device..."));
     shareBar->retranslateUi();
     if (shareBar->isVisible()) {
         onServerSelectionChanged();
@@ -818,6 +839,14 @@ void TabDeckStorage::onHistoryRestoreFinished(const Response &response, const Co
     }
     onSyncStatusMessage(tr("Version restored."));
     serverDirView->refreshTree();
+}
+
+void TabDeckStorage::actExportLocalDeck()
+{
+    if (const QString filePath = DeviceFiles::singleSelectedFile(localDirView->selectionModel(), localDirModel);
+        !filePath.isEmpty()) {
+        DeviceFiles::exportFile(this, filePath);
+    }
 }
 
 void TabDeckStorage::actRemoteDoubleClick(const QModelIndex &curRight)
