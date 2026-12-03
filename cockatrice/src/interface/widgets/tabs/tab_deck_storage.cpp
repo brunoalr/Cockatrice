@@ -668,57 +668,71 @@ void TabDeckStorage::actResetSyncDirection()
     if (!profile.isValid()) {
         return;
     }
-    const QString deckPath = SettingsCache::instance().paths().getDeckPath();
-    DeckSyncSidecar sidecar(DeckSyncSidecar::pathForDeckPath(deckPath, profile.key()));
+    const QString sidecarPath =
+        DeckSyncSidecar::pathForDeckPath(SettingsCache::instance().paths().getDeckPath(), profile.key());
+    DeckSyncSidecar sidecar(sidecarPath);
     if (!sidecar.load()) {
-        QMessageBox::warning(this, tr("Deck sync"), tr("Could not read the sync state for this server."));
+        Dialogs::warning(this, tr("Deck sync"), tr("Could not read the sync state for this server."));
         return;
     }
     if (sidecar.mode == DeckSyncSidecar::MODE_LINKED) {
-        QMessageBox::information(this, tr("Deck sync"), tr("This server already syncs decks both ways."));
+        Dialogs::information(this, tr("Deck sync"), tr("This server already syncs decks both ways."));
         return;
     }
-    if (!QtUtils::confirm(this, tr("Deck sync"),
-                          tr("Switch this server back to two-way deck sync? The next sync merges the local and "
-                             "server decks."))) {
-        return;
-    }
-    sidecar.mode = DeckSyncSidecar::MODE_LINKED;
-    if (!sidecar.save()) {
-        QMessageBox::warning(this, tr("Deck sync"), tr("Could not save the sync direction."));
-        return;
-    }
-    QMessageBox::information(this, tr("Deck sync"),
-                             tr("Deck sync is set to two-way. Run Sync now to merge the decks."));
+    Dialogs::confirm(this, tr("Deck sync"),
+                     tr("Switch this server back to two-way deck sync? The next sync merges the local and "
+                        "server decks."),
+                     [this, sidecarPath](bool confirmed) {
+                         if (!confirmed) {
+                             return;
+                         }
+                         DeckSyncSidecar current(sidecarPath);
+                         if (!current.load()) {
+                             Dialogs::warning(this, tr("Deck sync"),
+                                              tr("Could not read the sync state for this server."));
+                             return;
+                         }
+                         current.mode = DeckSyncSidecar::MODE_LINKED;
+                         if (!current.save()) {
+                             Dialogs::warning(this, tr("Deck sync"), tr("Could not save the sync direction."));
+                             return;
+                         }
+                         Dialogs::information(this, tr("Deck sync"),
+                                              tr("Deck sync is set to two-way. Run Sync now to merge the decks."));
+                     });
 }
 
 void TabDeckStorage::onFirstSyncDetected(int localCount, int serverCount)
 {
-    DlgSyncOnboarding dialog(localCount, serverCount, this);
-    if (dialog.exec() == QDialog::Accepted) {
-        syncManager->continueFirstSync(dialog.selectedMode());
-    } else {
-        syncManager->cancelFirstSync();
-    }
+    auto *dialog = new DlgSyncOnboarding(localCount, serverCount, this);
+    Dialogs::open(dialog, [this, dialog](int result) {
+        if (result == QDialog::Accepted) {
+            syncManager->continueFirstSync(dialog->selectedMode());
+        } else {
+            syncManager->cancelFirstSync();
+        }
+    });
 }
 
 void TabDeckStorage::onConflictRequest(const DeckSyncConflict &conflict)
 {
-    DlgSyncConflict dialog(conflict, this);
-    if (dialog.exec() != QDialog::Accepted) {
-        DeckSyncResolution skip;
-        skip.action = DeckSyncResolutionAction::SkipConflict;
-        syncManager->resolveConflict(skip);
-        return;
-    }
-    const DeckSyncResolution resolution = dialog.resolution();
-    if (resolution.rememberAlways && (resolution.action == DeckSyncResolutionAction::KeepMine ||
-                                      resolution.action == DeckSyncResolutionAction::KeepServer)) {
-        SettingsCache::instance().deckSync().setConflictDefault(resolution.action == DeckSyncResolutionAction::KeepMine
-                                                                    ? DeckSyncConflictKeepMine
-                                                                    : DeckSyncConflictKeepServer);
-    }
-    syncManager->resolveConflict(resolution);
+    auto *dialog = new DlgSyncConflict(conflict, this);
+    Dialogs::open(dialog, [this, dialog](int result) {
+        if (result != QDialog::Accepted) {
+            DeckSyncResolution skip;
+            skip.action = DeckSyncResolutionAction::SkipConflict;
+            syncManager->resolveConflict(skip);
+            return;
+        }
+        const DeckSyncResolution resolution = dialog->resolution();
+        if (resolution.rememberAlways && (resolution.action == DeckSyncResolutionAction::KeepMine ||
+                                          resolution.action == DeckSyncResolutionAction::KeepServer)) {
+            SettingsCache::instance().deckSync().setConflictDefault(
+                resolution.action == DeckSyncResolutionAction::KeepMine ? DeckSyncConflictKeepMine
+                                                                        : DeckSyncConflictKeepServer);
+        }
+        syncManager->resolveConflict(resolution);
+    });
 }
 
 void TabDeckStorage::onSyncStatusMessage(const QString &message)
@@ -798,7 +812,7 @@ void TabDeckStorage::actDeckHistory()
         }
     }
     if (files.size() != 1) {
-        QMessageBox::information(this, tr("Version history"), tr("Select a single server deck to view its history."));
+        Dialogs::information(this, tr("Version history"), tr("Select a single server deck to view its history."));
         return;
     }
 
@@ -817,7 +831,7 @@ void TabDeckStorage::onHistoryRestoreRequested(int deckId, const QString &conten
     }
     const QString deckString = deck.writeToString_Native();
     if (deckString.length() > MAX_FILE_LENGTH) {
-        QMessageBox::critical(this, tr("Error"), tr("Restored deck is too large"));
+        Dialogs::critical(this, tr("Error"), tr("Restored deck is too large"));
         return;
     }
 
@@ -834,7 +848,7 @@ void TabDeckStorage::onHistoryRestoreRequested(int deckId, const QString &conten
 void TabDeckStorage::onHistoryRestoreFinished(const Response &response, const CommandContainer & /*commandContainer*/)
 {
     if (response.response_code() != Response::RespOk) {
-        QMessageBox::critical(this, tr("Error"), tr("Failed to restore deck version"));
+        Dialogs::critical(this, tr("Error"), tr("Failed to restore deck version"));
         return;
     }
     onSyncStatusMessage(tr("Version restored."));
