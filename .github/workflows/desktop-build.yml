@@ -182,10 +182,11 @@ jobs:
     outputs:
       mac: ${{ steps.resolve.outputs.mac }}
       windows: ${{ steps.resolve.outputs.windows }}
+      wasm: ${{ steps.resolve.outputs.wasm }}
     steps:
       # One aqt query per host instead of an aqtinstall install on every macOS and Windows leg;
       # each leg checks its qt_version against this spec and fails on drift.
-      - name: "Resolve the latest Qt patch release for macOS and Windows"
+      - name: "Resolve the latest Qt patch release for macOS, Windows and WebAssembly"
         id: resolve
         env:
           QT_VERSION: 6.11.*
@@ -196,6 +197,10 @@ jobs:
             echo "$host=$version" >> "$GITHUB_OUTPUT"
             echo "$host: $version"
           done
+          # A failed query must only fail the WebAssembly leg, which checks this value, not the desktop legs
+          version=$(pipx run --spec aqtinstall aqt list-qt all_os wasm --spec "$QT_VERSION" --latest-version) || true
+          echo "wasm=$version" >> "$GITHUB_OUTPUT"
+          echo "wasm: $version"
 
   build-linux:
     strategy:
@@ -1197,6 +1202,153 @@ jobs:
     env: *vcpkg-env
     steps: *vcpkg-steps
 
+  build-wasm:
+    # A job-level block replaces the workflow-level one: this job only deletes its own cache entry
+    # and, on master, publishes vcpkg binaries to GitHub Packages
+    permissions:
+      actions: write
+      contents: read
+      packages: write
+    name: WebAssembly
+    needs: [configure, vcpkg-baseline, resolve-qt]
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest    # https://github.com/actions/runner-images
+    timeout-minutes: 60
+    env:
+      # Qt's WebAssembly kit refuses to configure with any other Emscripten release
+      EMSDK_VERSION: 4.0.7
+      EMSDK_COMMIT: c69d433d8509c5c64564c2f0d054bf102a5cf67e    # the emsdk repository's 4.0.7 tag
+      QT_VERSION: ${{ needs.resolve-qt.outputs.wasm }}
+      CCACHE_DIR: ${{ github.workspace }}/.cache/
+      CCACHE_SIZE: 1200M
+
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          # The steps below run downloaded tools; none of them needs the checkout's token
+          persist-credentials: false
+
+      - name: "Check the WebAssembly kit is the desktop legs' Qt ${{ needs.resolve-qt.outputs.mac }}"
+        env:
+          QT_DESKTOP: ${{ needs.resolve-qt.outputs.mac }}
+        run: |
+          if [[ $QT_VERSION != "$QT_DESKTOP" ]]; then
+            echo "::error::resolve-qt found Qt $QT_VERSION for WebAssembly but $QT_DESKTOP for the desktop legs"
+            exit 1
+          fi
+
+      # The libraries are what the desktop Qt's build tools link against: qsb will not start without them
+      - name: "Install Ninja, ccache and the libraries Qt's build tools need"
+        run: |
+          # apt-get update succeeds when a mirror gave it no package list, and the install then finds no package
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache \
+              libbrotli1 libdbus-1-3 libegl1 libfontconfig1 libfreetype6 libgl1 libglib2.0-0t64 libx11-6 libxkbcommon0; then
+              exit 0
+            fi
+            echo "attempt $attempt failed"
+            sleep 20
+          done
+          exit 1
+
+      - name: "Restore compiler cache (ccache)"
+        id: restore_ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ccache-Wasm
+          path: ${{ env.CCACHE_DIR }}
+
+      - name: "Install Emscripten ${{ env.EMSDK_VERSION }}"
+        run: |
+          git init -q "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          git fetch -q --depth 1 https://github.com/emscripten-core/emsdk "$EMSDK_COMMIT"
+          git checkout -q FETCH_HEAD
+          ./emsdk install "$EMSDK_VERSION"
+          ./emsdk activate "$EMSDK_VERSION"
+
+      # The kit holds no build tools: moc, rcc, lrelease and qsb come from a desktop Qt of the same release
+      - name: "Install Qt ${{ env.QT_VERSION }} for the runner and for WebAssembly"
+        run: |
+          aqt=(pipx run --spec aqtinstall==3.3.0 aqt install-qt --outputdir "$RUNNER_TEMP/Qt")
+          "${aqt[@]}" linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools
+          "${aqt[@]}" all_os wasm "$QT_VERSION" wasm_multithread -m qtwebsockets qtmultimedia qtshadertools qtimageformats
+          echo "QT_HOST_PATH=$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+          echo "QT_WASM_DIR=$RUNNER_TEMP/Qt/$QT_VERSION/wasm_multithread" >> "$GITHUB_ENV"
+
+      # nuget.exe is a .NET Framework binary that vcpkg runs through mono. Ubuntu ships the netstandard facade it
+      # loads only in mono-devel, and no cert-sync: mono's TLS reads a hashed directory such as /etc/ssl/certs.
+      - name: "Add GitHub Packages as the vcpkg NuGet source"
+        env:
+          FEED_URL: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get install -y --no-install-recommends mono-devel
+          sudo mkdir -p /usr/share/.mono/new-certs
+          sudo ln -s /etc/ssl/certs /usr/share/.mono/new-certs/Trust
+          vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          run=(mono "$(vcpkg/vcpkg fetch nuget | tail -n 1)")
+          "${run[@]}" sources add -Source "$FEED_URL" -StorePasswordInClearText \
+            -Name GitHubPackages -UserName "$GITHUB_REPOSITORY_OWNER" -Password "$GITHUB_TOKEN"
+          "${run[@]}" setapikey "$GITHUB_TOKEN" -Source "$FEED_URL"
+
+      - name: "Build protobuf and OpenSSL for WebAssembly"
+        env:
+          # Only master publishes: a pull request's binaries would land under the ABI hashes master restores
+          VCPKG_BINARY_SOURCES: "clear;nuget,https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json,${{ github.ref == 'refs/heads/master' && 'readwrite' || 'read' }}"
+          VCPKG_REQUIRE_PUSH: ${{ github.ref == 'refs/heads/master' && 1 || '' }}
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          .ci/wasm_deps.sh >> "$GITHUB_ENV"
+
+      - name: "Build Cockatrice"
+        env:
+          CCACHE_EVICT_UNUSED: 1
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          .ci/compile.sh --wasm --release --ccache
+
+      - name: "Delete remote compiler cache (ccache)"
+        if: github.ref == 'refs/heads/master' && steps.restore_ccache.outputs.cache-hit
+        continue-on-error: true
+        env:
+          CACHE_PRIMARY_KEY: ${{ steps.restore_ccache.outputs.cache-primary-key }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Deleting by key also deletes every key it prefixes, so delete by id
+          id=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$CACHE_PRIMARY_KEY" \
+            --json id,key --jq ".[] | select(.key == \"$CACHE_PRIMARY_KEY\") | .id")
+          if [[ -n $id ]] && gh cache delete --repo "$GITHUB_REPOSITORY" "$id"; then
+            echo "Cache deleted successfully"
+          fi
+
+      - name: "Save updated compiler cache (ccache)"
+        if: github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.restore_ccache.outputs.cache-primary-key }}
+          path: ${{ env.CCACHE_DIR }}
+
+      - name: "Start the client in headless Chrome"
+        env:
+          # The runner image forbids the unprivileged user namespaces that Chrome's sandbox needs
+          CHROME_FLAGS: --no-sandbox
+        run: .ci/wasm_smoke.sh build/cockatrice cockatrice.html
+
+      - name: "Upload artifact"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Cockatrice-wasm
+          path: |
+            build/cockatrice/cockatrice.html
+            build/cockatrice/cockatrice.js
+            build/cockatrice/cockatrice.wasm
+            build/cockatrice/qtloader.js
+            build/cockatrice/qtlogo.svg
+          if-no-files-found: error
+
   prune-caches:
     name: Prune caches
     # Only master writes caches at all, so only master may clean them up too
@@ -1232,9 +1384,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          # Must list the ccache key of every leg of build-linux, build-vcpkg and their nightly
-          # jobs, or a live entry is deleted.
-          LIVE_CCACHE_KEYS: 'ccache-Arch ccache-Servatrice_Debian12 ccache-Debian12 ccache-Debian13 ccache-Debian13test ccache-Fedora44 ccache-Fedora45debug ccache-Fedora45release ccache-Ubuntu24.04 ccache-Ubuntu26.04 ccache-Ubuntu26.04cover ccache-Ubuntu26.04sanitize ccache-macOS13Intel ccache-macOS14 ccache-macOS15 ccache-macOS27Debug ccache-Windows10'
+          # Must list the ccache key of every leg of build-linux, build-vcpkg, their nightly
+          # jobs and build-wasm, or a live entry is deleted.
+          LIVE_CCACHE_KEYS: 'ccache-Arch ccache-Servatrice_Debian12 ccache-Debian12 ccache-Debian13 ccache-Debian13test ccache-Fedora44 ccache-Fedora45debug ccache-Fedora45release ccache-Ubuntu24.04 ccache-Ubuntu26.04 ccache-Ubuntu26.04cover ccache-Ubuntu26.04sanitize ccache-macOS13Intel ccache-macOS14 ccache-macOS15 ccache-macOS27Debug ccache-Windows10 ccache-Wasm'
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
             --jq '.actions_caches[] | [.id, .ref, .key, .last_accessed_at] | @tsv' >"$RUNNER_TEMP/caches.tsv"
