@@ -19,7 +19,7 @@
 # --target-macos-version <version> sets the min os version - only used for macOS builds
 # --target-macos-architecture <architecture> sets the architecture - only used for macOS builds
 # --profile writes an MSBuild performance summary and binary log, Windows only
-# uses env: BUILDTYPE MAKE_INSTALL MAKE_PACKAGE PACKAGE_TYPE PACKAGE_SUFFIX MAKE_SERVER MAKE_NO_CLIENT MAKE_TEST USE_CCACHE CCACHE_SIZE CCACHE_EVICT_UNUSED BUILD_DIR CMAKE_GENERATOR TARGET_MACOS_VERSION MAKE_SANITIZE MAKE_COVERAGE VCPKG_TARGET_MACOS_VERSION TARGET_MACOS_ARCH BUILD_PARALLEL_LEVEL BUILD_PROFILE
+# uses env: BUILDTYPE MAKE_INSTALL MAKE_PACKAGE PACKAGE_TYPE PACKAGE_SUFFIX MAKE_SERVER MAKE_NO_CLIENT MAKE_TEST USE_CCACHE CCACHE_SIZE CCACHE_EVICT_UNUSED VCPKG_REQUIRE_PUSH BUILD_DIR CMAKE_GENERATOR TARGET_MACOS_VERSION MAKE_SANITIZE MAKE_COVERAGE VCPKG_TARGET_MACOS_VERSION TARGET_MACOS_ARCH BUILD_PARALLEL_LEVEL BUILD_PROFILE
 # (correspond to args: --debug/--release --install --package <package type> --suffix <suffix> --server --test --sanitize --coverage --ccache <ccache_size> --dir <dir> --profile)
 # boolean env flags are enabled with the value 1 (e.g. MAKE_SERVER=1)
 # exitcode: 1 for failure, 3 for invalid arguments
@@ -322,8 +322,8 @@ if [[ $RUNNER_OS == macOS ]]; then
       # The triplet is what vcpkg hashes into the ABI hash of every port, so two legs that
       # agree here reuse each other's binary cache. Targets 14, 15 and 26 on the same Xcode
       # produce identical binaries when they share the lowest deployment target, so they all
-      # build against 14 to keep one vcpkg cache scope instead of three.
-      # Keep in sync with "vcpkg_scope" and "vcpkg_deployment_target" in desktop-build.yml.
+      # build against 14 to keep one set of vcpkg binaries instead of three.
+      # Keep in sync with "vcpkg_deployment_target" in desktop-build.yml.
       vcpkg_target="${VCPKG_TARGET_MACOS_VERSION:-$TARGET_MACOS_VERSION}"
       extra_triplet_vars+=("set(VCPKG_CMAKE_SYSTEM_VERSION $vcpkg_target)")
       extra_triplet_vars+=("set(VCPKG_OSX_DEPLOYMENT_TARGET $vcpkg_target)")
@@ -492,8 +492,17 @@ fi
 echo "::group::Generate build system"
 cmake --version
 echo "Running CMake configuration with the following flags: ${flags[*]}"
-cmake .. "${flags[@]}"
+cmake .. "${flags[@]}" 2>&1 | tee configure.log
+# macOS runs this under /bin/bash 3.2, where set -e ignores a failed [[ ]]
+[[ ${PIPESTATUS[0]} -eq 0 ]] || exit 1
 echo "::endgroup::"
+# vcpkg prints a failed binary cache push as an error but still exits 0, and every later run then
+# builds from source. The text below first appears in vcpkg-tool 2026-09-26; an older tool
+# never prints it, so the check would pass silently.
+if [[ $VCPKG_REQUIRE_PUSH ]] && grep -q 'binary cache submission failed' configure.log; then
+  echo "::error file=$0::vcpkg could not publish to the NuGet feed, see the error above"
+  exit 1
+fi
 
 if [[ ${USE_CCACHE:-} == "1" ]]; then
   # PCH-aware caching is required or ccache refuses to cache any TU that consumes a
