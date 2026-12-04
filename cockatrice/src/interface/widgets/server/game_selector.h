@@ -24,6 +24,7 @@ class AbstractClient;
 class TabSupervisor;
 class TabRoom;
 class ServerInfo_Game;
+class Command_JoinGame;
 class Response;
 class Event_AddToList;
 class Event_RemoveFromList;
@@ -165,7 +166,8 @@ private:
 
     QPushButton *filterButton;                     /**< Button to open the filter dialog. */
     QPushButton *clearFilterButton;                /**< Button to clear active filters. */
-    QToolButton *hostGameSplitButton = nullptr;    /**< Split host button, on every style that can draw one. */
+    QWidget *hostGameSplitButton = nullptr;        /**< Split host button, on every style that can draw one. */
+    QToolButton *hostGameMenuButton = nullptr;     /**< The split button's arrow, which opens hostGameMenu. */
     QPushButton *hostGameButton = nullptr;         /**< Primary quick-host button, on the native macOS style only. */
     QPushButton *hostGameSettingsButton = nullptr; /**< Opens the host form; a sibling button on macOS. */
     QMenu *hostGameMenu = nullptr;                 /**< Menu behind the split arrow (non-macOS styles only). */
@@ -245,6 +247,7 @@ private:
      * visible in the filtered game list.
      */
     void joinGame(const ServerInfo_Game &game, const GameRoleInfo &roles);
+    void sendJoinGame(int roomId, Command_JoinGame cmd, const QString &password);
 
 public:
     /**
