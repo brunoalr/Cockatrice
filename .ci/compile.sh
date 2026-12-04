@@ -13,13 +13,13 @@
 
 # --debug or --release sets the build type ie CMAKE_BUILD_TYPE
 # --ccache [<size>] uses ccache and shows stats, optionally provide size
-# --evict-ccache <age> runs ccache eviction based on given age after build
+# --evict-ccache after the build, evicts cache entries none of the last 3 builds run with it used
 # --dir <dir> sets the name of the build dir, default is "build"
 # --cmake-generator <generator> sets CMAKE_GENERATOR as used by cmake
 # --target-macos-version <version> sets the min os version - only used for macOS builds
 # --target-macos-architecture <architecture> sets the architecture - only used for macOS builds
 # --profile writes an MSBuild performance summary and binary log, Windows only
-# uses env: BUILDTYPE MAKE_INSTALL MAKE_PACKAGE PACKAGE_TYPE PACKAGE_SUFFIX MAKE_SERVER MAKE_NO_CLIENT MAKE_TEST USE_CCACHE CCACHE_SIZE CCACHE_EVICTION_AGE BUILD_DIR CMAKE_GENERATOR TARGET_MACOS_VERSION MAKE_SANITIZE MAKE_COVERAGE VCPKG_TARGET_MACOS_VERSION TARGET_MACOS_ARCH BUILD_PARALLEL_LEVEL BUILD_PROFILE
+# uses env: BUILDTYPE MAKE_INSTALL MAKE_PACKAGE PACKAGE_TYPE PACKAGE_SUFFIX MAKE_SERVER MAKE_NO_CLIENT MAKE_TEST USE_CCACHE CCACHE_SIZE CCACHE_EVICT_UNUSED BUILD_DIR CMAKE_GENERATOR TARGET_MACOS_VERSION MAKE_SANITIZE MAKE_COVERAGE VCPKG_TARGET_MACOS_VERSION TARGET_MACOS_ARCH BUILD_PARALLEL_LEVEL BUILD_PROFILE
 # (correspond to args: --debug/--release --install --package <package type> --suffix <suffix> --server --test --sanitize --coverage --ccache <ccache_size> --dir <dir> --profile)
 # boolean env flags are enabled with the value 1 (e.g. MAKE_SERVER=1)
 # exitcode: 1 for failure, 3 for invalid arguments
@@ -88,12 +88,7 @@ while [[ $# != 0 ]]; do
       fi
       ;;
     '--evict-ccache')
-      shift
-      if [[ $# == 0 ]]; then
-        echo "::error file=$0::--evict-ccache expects an argument"
-        exit 3
-      fi
-      CCACHE_EVICTION_AGE=$1
+      CCACHE_EVICT_UNUSED=1
       shift
       ;;
     '--vcpkg')
@@ -148,6 +143,7 @@ while [[ $# != 0 ]]; do
 done
 
 set -e
+build_start=$(date +%s)
 
 # Schema version consistency (only relevant to the server)
 if [[ ${MAKE_SERVER:-} == "1" ]]; then
@@ -169,6 +165,12 @@ if [[ ${MAKE_COVERAGE:-} == "1" ]]; then
   # under `set -e` the failed subshell would abort the build rather than just yielding an empty
   # variable. Only the coverage report needs this, so only coverage pays for it.
   SRC_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
+
+# rcc stamps each resource file's mtime into qrc_*.cpp, so every fresh checkout misses ccache on them.
+# The QML disk cache keys on that stamp, so derive it from the QML sources' content, not from a clock.
+if qml_id=$(set -o pipefail; git ls-tree -r HEAD 2>/dev/null | grep -E '\.(qml|js)$' | git hash-object --stdin); then
+  export QT_RCC_SOURCE_DATE_OVERRIDE=$((16#${qml_id:0:8}))
 fi
 
 cd "$BUILD_DIR"
@@ -199,6 +201,7 @@ if [[ ${MAKE_COVERAGE:-} == "1" ]]; then
   flags+=("-DENABLE_COVERAGE=ON")
 fi
 if [[ ${USE_CCACHE:-} == "1" ]]; then
+  flags+=("-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON")
   flags+=("-DUSE_CCACHE=1")
   if [[ $RUNNER_OS == Windows ]]; then
     # Every runner image build reinstalls MSVC with new mtimes, which misses the whole cache under the default mtime check
@@ -523,15 +526,31 @@ if [[ $BUILD_PROFILE && $RUNNER_OS == Windows && -f msbuild-perf.log ]]; then
 fi
 
 if [[ ${USE_CCACHE:-} == "1" ]]; then
-  if [[ -n $CCACHE_EVICTION_AGE ]]; then
-    echo "::group::Evict ccache files older than $CCACHE_EVICTION_AGE"
-    ccache --evict-older-than "$CCACHE_EVICTION_AGE"
+  if [[ ${CCACHE_EVICT_UNUSED:-} == "1" ]]; then
+    echo "::group::evict compiler cache entries the last 3 evicting builds did not use"
+    # Pull requests often build on an older master commit than the cache's last build.
+    window_start=$build_start
+    if cache_dir=$(ccache --get-config cache_dir) && cache_dir=${cache_dir%$'\r'} &&
+      sha=$(git rev-parse HEAD 2>/dev/null) &&
+      kept=$({ grep -v "^$sha " "$cache_dir/kept-builds" 2>/dev/null; echo "$sha $build_start"; } | tail -n 3) &&
+      echo "$kept" >"$cache_dir/kept-builds"; then
+      echo "$kept"
+      read -r _ oldest_start <<<"$kept"
+      if [[ $oldest_start =~ ^[0-9]+$ ]]; then
+        window_start=$oldest_start
+      fi
+    else
+      echo "::warning file=$0::could not record this build, evicting what it did not use"
+    fi
+    unused_for=$(( $(date +%s) - window_start + 60 ))
+    echo "evicting entries unused for ${unused_for}s"
+    ccache --evict-older-than "${unused_for}s" || echo "::warning file=$0::ccache eviction failed, saving the cache as it is"
     echo "::endgroup::"
   fi
   echo "::group::Show ccache stats again"
   ccachestatsverbose
   echo "::endgroup::"
-elif [[ -n $CCACHE_EVICTION_AGE ]]; then
+elif [[ ${CCACHE_EVICT_UNUSED:-} == "1" ]]; then
   echo "::error file=$0::ccache eviction is enabled while ccache is disabled!"
 fi
 
