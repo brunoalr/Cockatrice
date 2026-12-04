@@ -12,6 +12,7 @@
 #include "../interface/pixel_map_generator.h"
 #include "../interface/widgets/server/game_link.h"
 #include "../interface/widgets/server/user/user_list_manager.h"
+#include "../interface/widgets/utility/non_blocking_dialogs.h"
 #include "../main.h"
 #include "abstract_tab_deck_editor.h"
 #include "api/archidekt/tab_archidekt.h"
@@ -45,7 +46,6 @@
 
 #include <QAction>
 #include <QApplication>
-#include <QCloseEvent>
 #include <QCommonStyle>
 #include <QDebug>
 #include <QFlag>
@@ -82,7 +82,6 @@
 #include <libcockatrice/settings/interface_settings.h>
 #include <libcockatrice/settings/tabs_settings.h>
 #include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/qt_utils.h>
 #include <memory>
 #include <qnamespace.h>
 #include <string>
@@ -332,24 +331,24 @@ void TabSupervisor::refreshShortcuts()
     aTabModeration->setShortcuts(shortcuts.getShortcut("Tabs/aTabModeration"));
 }
 
-void TabSupervisor::closeEvent(QCloseEvent *event)
+QList<ShutdownChain::Step> TabSupervisor::closeSteps()
 {
-    // This will accept the event, which we may then override.
-    QTabWidget::closeEvent(event);
-
-    if (getGameCount()) {
-        if (!QtUtils::confirm(this, tr("Are you sure?"),
-                              tr("There are still open games. Are you sure you want to quit?"), QMessageBox::No)) {
-            event->ignore();
-            return;
-        }
-    }
-
+    QList<ShutdownChain::Step> steps{
+        {this, [this](const ShutdownChain::Answer &answer) { confirmLeavingGames(answer); }}};
     for (AbstractTabDeckEditor *tab : deckEditorTabs) {
-        if (!tab->confirmClose()) {
-            event->ignore();
-        }
+        steps.append({tab, [tab](const ShutdownChain::Answer &answer) { tab->confirmClose(answer); }});
     }
+    return steps;
+}
+
+void TabSupervisor::confirmLeavingGames(const ShutdownChain::Answer &answer)
+{
+    if (!getGameCount()) {
+        answer(true);
+        return;
+    }
+    Dialogs::confirm(this, tr("Are you sure?"), tr("There are still open games. Are you sure you want to quit?"),
+                     answer, QMessageBox::No);
 }
 
 AbstractClient *TabSupervisor::getClient() const
@@ -1201,7 +1200,7 @@ TabMessage *TabSupervisor::addMessageTab(const QString &receiverName, bool focus
     }
 
     if (focus && userListManager->isUserIgnored(receiverName)) {
-        QMessageBox::information(
+        Dialogs::information(
             this, tr("Ignored user"),
             tr("You have ignored %1. Remove them from your ignore list to open a private chat.").arg(receiverName));
         return nullptr;
@@ -1549,43 +1548,41 @@ void TabSupervisor::processNotifyUserEvent(const Event_NotifyUser &event)
 
     switch ((Event_NotifyUser::NotificationType)event.type()) {
         case Event_NotifyUser::UNKNOWN:
-            QMessageBox::information(
+            Dialogs::information(
                 this, tr("Unknown Event"),
                 tr("The server has sent you a message that your client does not understand.\nThis message might mean "
                    "there is a new version of Cockatrice available or this server is running a custom or pre-release "
                    "version.\n\nTo update your client, go to Help -> Check for Updates."));
             break;
         case Event_NotifyUser::IDLEWARNING:
-            QMessageBox::information(this, tr("Idle Timeout"), tr("You are about to be logged out due to inactivity."));
+            Dialogs::information(this, tr("Idle Timeout"), tr("You are about to be logged out due to inactivity."));
             break;
         case Event_NotifyUser::PROMOTED:
-            QMessageBox::information(
-                this, tr("Promotion"),
-                tr("You have been promoted. Please log out and back in for changes to take effect."));
+            Dialogs::information(this, tr("Promotion"),
+                                 tr("You have been promoted. Please log out and back in for changes to take effect."));
             break;
         case Event_NotifyUser::WARNING: {
             if (!QString::fromStdString(event.warning_reason()).simplified().isEmpty()) {
-                QMessageBox::warning(this, tr("Warned"),
-                                     tr("You have received a warning due to %1.\nPlease refrain from engaging in this "
-                                        "activity or further actions may be taken against you. If you have any "
-                                        "questions, please private message a moderator.")
-                                         .arg(QString::fromStdString(event.warning_reason()).simplified()));
+                Dialogs::warning(this, tr("Warned"),
+                                 tr("You have received a warning due to %1.\nPlease refrain from engaging in this "
+                                    "activity or further actions may be taken against you. If you have any "
+                                    "questions, please private message a moderator.")
+                                     .arg(QString::fromStdString(event.warning_reason()).simplified()));
             }
             break;
         }
         case Event_NotifyUser::CUSTOM: {
             if (!QString::fromStdString(event.custom_title()).simplified().isEmpty() &&
                 !QString::fromStdString(event.custom_content()).simplified().isEmpty()) {
-                QMessageBox msgBox;
-                msgBox.setParent(this);
-                msgBox.setWindowFlags(Qt::Dialog);
-                msgBox.setIcon(QMessageBox::Information);
-                msgBox.setWindowTitle(QString::fromStdString(event.custom_title()).simplified());
-                msgBox.setText(tr("You have received the following message from the server.\n(custom messages like "
-                                  "these could be untranslated)"));
-                msgBox.setDetailedText(QString::fromStdString(event.custom_content()).simplified());
-                msgBox.setMinimumWidth(200);
-                msgBox.exec();
+                auto *msgBox = new QMessageBox(this);
+                msgBox->setWindowFlags(Qt::Dialog);
+                msgBox->setIcon(QMessageBox::Information);
+                msgBox->setWindowTitle(QString::fromStdString(event.custom_title()).simplified());
+                msgBox->setText(tr("You have received the following message from the server.\n(custom messages like "
+                                   "these could be untranslated)"));
+                msgBox->setDetailedText(QString::fromStdString(event.custom_content()).simplified());
+                msgBox->setMinimumWidth(200);
+                Dialogs::open(msgBox, {});
             }
             break;
         }

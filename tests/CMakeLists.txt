@@ -589,6 +589,15 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  non_blocking_dialogs_test
+  SOURCES
+  ${CMAKE_SOURCE_DIR}/cockatrice/src/interface/widgets/utility/non_blocking_dialogs.cpp
+  non_blocking_dialogs_test.cpp
+  INCLUDE_DIRS
+  ${CMAKE_SOURCE_DIR}/cockatrice/src
+)
+cockatrice_add_test(
+  NAME
   deck_hash_performance_test
   SOURCES
   deck_hash_performance_test.cpp
@@ -766,6 +775,7 @@ if(WITH_ORACLE OR WITH_CLIENT)
       ${CMAKE_SOURCE_DIR}/cockatrice/src/client/settings/cache_settings.cpp
       ${CMAKE_SOURCE_DIR}/cockatrice/src/client/settings/card_counter_settings.cpp
       ${CMAKE_SOURCE_DIR}/cockatrice/src/client/settings/shortcuts_settings.cpp
+      ${CMAKE_SOURCE_DIR}/cockatrice/src/interface/widgets/utility/non_blocking_dialogs.cpp
       ${VERSION_STRING_CPP}
   )
   set(SETTINGS_LIBS libcockatrice_network libcockatrice_settings)
@@ -798,5 +808,204 @@ if(WITH_ORACLE OR WITH_CLIENT)
     ${SETTINGS_LIBS}
     INCLUDE_DIRS
     ${SETTINGS_INCLUDE_DIRS}
+  )
+endif()
+
+if(WITH_CLIENT)
+  set(CLIENT_SRC ${CMAKE_SOURCE_DIR}/cockatrice/src)
+  cockatrice_add_test(
+    NAME
+    connection_controller_test
+    SOURCES
+    ${CLIENT_SRC}/client/network/connection_controller/remote_connection_controller.cpp
+    ${CLIENT_SRC}/interface/intents/intent.cpp
+    ${CLIENT_SRC}/interface/intents/intent_login.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_connect.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_edit_password.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_forgot_password_challenge.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_forgot_password_request.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_forgot_password_reset.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_login_prompt.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_register.cpp
+    ${CLIENT_SRC}/interface/widgets/server/handle_public_servers.cpp
+    ${CLIENT_SRC}/interface/widgets/server/user/user_info_connection.cpp
+    ${CLIENT_SRC}/interface/widgets/utility/get_text_with_max.cpp
+    ${CLIENT_SRC}/interface/pixel_map_generator.cpp
+    ${CLIENT_SRC}/interface/theme_config.cpp
+    ${CLIENT_SRC}/interface/theme_icon.cpp
+    ${CLIENT_SRC}/interface/theme_icon_badge.cpp
+    ${CLIENT_SRC}/interface/theme_icon_fill.cpp
+    ${CLIENT_SRC}/interface/theme_icon_ink.cpp
+    ${CLIENT_SRC}/interface/theme_icon_sticker.cpp
+    ${CLIENT_SRC}/interface/theme_manager.cpp
+    ${SETTINGS_SOURCES}
+    connection_controller_test.cpp
+    LIBS
+    libcockatrice_network_client_remote
+    libcockatrice_protocol
+    ${SETTINGS_LIBS}
+    INCLUDE_DIRS
+    ${SETTINGS_INCLUDE_DIRS}
+  )
+  cockatrice_add_test(
+    NAME
+    deck_close_test
+    SOURCES
+    ${CLIENT_SRC}/interface/shutdown_chain.cpp
+    ${CLIENT_SRC}/interface/widgets/deck_editor/deck_state_manager.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/unsaved_deck_guard.cpp
+    ${SETTINGS_SOURCES}
+    deck_close_test.cpp
+    LIBS
+    libcockatrice_card
+    libcockatrice_deck_list
+    libcockatrice_models
+    libcockatrice_utility
+    ${SETTINGS_LIBS}
+    INCLUDE_DIRS
+    ${SETTINGS_INCLUDE_DIRS}
+  )
+  cockatrice_add_test(
+    NAME
+    deck_dialogs_test
+    SOURCES
+    ${CLIENT_SRC}/client/network/parsers/deck_link_to_api_transformer.cpp
+    ${CLIENT_SRC}/interface/deck_loader/card_node_function.cpp
+    ${CLIENT_SRC}/interface/key_signals.cpp
+    ${CLIENT_SRC}/interface/pixel_map_generator.cpp
+    ${CLIENT_SRC}/interface/theme_config.cpp
+    ${CLIENT_SRC}/interface/theme_icon.cpp
+    ${CLIENT_SRC}/interface/theme_icon_badge.cpp
+    ${CLIENT_SRC}/interface/theme_icon_fill.cpp
+    ${CLIENT_SRC}/interface/theme_icon_ink.cpp
+    ${CLIENT_SRC}/interface/theme_icon_sticker.cpp
+    ${CLIENT_SRC}/interface/theme_manager.cpp
+    ${CLIENT_SRC}/interface/widgets/deck_editor/card_database_view.cpp
+    ${CLIENT_SRC}/interface/widgets/deck_editor/deck_state_manager.cpp
+    ${CLIENT_SRC}/interface/widgets/deck_editor/deck_zone_dialog.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_convert_deck_to_cod_format.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_default_tags_editor.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_edit_tokens.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_load_deck_from_website.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/override_printing_warning.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/api_response/card_in_deck_request.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/api_response/commander_spellbook_card_result.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/api_response/commander_spellbook_deck_request.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/api_response/commander_spellbook_estimate_bracket_result.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/api_response/commander_spellbook_variant_result.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/commander_bracket_service.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/commander_bracket_widget.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/commander_spellbook_api_accessor.cpp
+    ${CLIENT_SRC}/interface/widgets/tabs/api/commander_spellbook/commander_spellbook_bracket_explainer.cpp
+    ${CLIENT_SRC}/interface/widgets/utility/get_text_with_max.cpp
+    ${CLIENT_SRC}/interface/widgets/visual_deck_storage/deck_preview/deck_preview_tag_dialog.cpp
+    ${CLIENT_SRC}/interface/widgets/visual_deck_storage/deck_preview/deck_preview_tag_item_widget.cpp
+    ${SETTINGS_SOURCES}
+    deck_dialogs_test.cpp
+    LIBS
+    libcockatrice_card
+    libcockatrice_deck_list
+    libcockatrice_models
+    libcockatrice_utility
+    ${SETTINGS_LIBS}
+    INCLUDE_DIRS
+    ${SETTINGS_INCLUDE_DIRS}
+  )
+  cockatrice_add_test(
+    NAME
+    settings_dialogs_test
+    SOURCES
+    ${CLIENT_SRC}/client/network/update/card_spoiler/spoiler_background_updater.cpp
+    ${CLIENT_SRC}/client/network/update/card_spoiler/spoiler_file.cpp
+    ${CLIENT_SRC}/client/settings/shortcut_treeview.cpp
+    ${CLIENT_SRC}/interface/palette_editor/color_button.cpp
+    ${CLIENT_SRC}/interface/pixel_map_generator.cpp
+    ${CLIENT_SRC}/interface/shutdown_chain.cpp
+    ${CLIENT_SRC}/interface/theme_config.cpp
+    ${CLIENT_SRC}/interface/theme_icon.cpp
+    ${CLIENT_SRC}/interface/theme_icon_badge.cpp
+    ${CLIENT_SRC}/interface/theme_icon_fill.cpp
+    ${CLIENT_SRC}/interface/theme_icon_ink.cpp
+    ${CLIENT_SRC}/interface/theme_icon_sticker.cpp
+    ${CLIENT_SRC}/interface/theme_manager.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/path_safety_warning.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/settings_close_check.cpp
+    ${CLIENT_SRC}/interface/widgets/settings_page/abstract_settings_page.cpp
+    ${CLIENT_SRC}/interface/widgets/settings_page/deck_editor_settings_page.cpp
+    ${CLIENT_SRC}/interface/widgets/settings_page/general_settings_page.cpp
+    ${CLIENT_SRC}/interface/widgets/settings_page/messages_settings_page.cpp
+    ${CLIENT_SRC}/interface/widgets/server/user/user_info_connection.cpp
+    ${CLIENT_SRC}/interface/widgets/settings_page/settings_search_model.cpp
+    ${CLIENT_SRC}/interface/widgets/settings_page/shortcut_settings_page.cpp
+    ${CLIENT_SRC}/interface/widgets/utility/custom_line_edit.cpp
+    ${CLIENT_SRC}/interface/widgets/utility/get_text_with_max.cpp
+    ${CLIENT_SRC}/interface/widgets/utility/sequence_edit.cpp
+    ${SETTINGS_SOURCES}
+    settings_dialogs_test.cpp
+    LIBS
+    libcockatrice_card
+    libcockatrice_utility
+    ${SETTINGS_LIBS}
+    INCLUDE_DIRS
+    ${SETTINGS_INCLUDE_DIRS}
+    DEFINITIONS
+    "CARDDB_DATADIR=\"${CMAKE_CURRENT_SOURCE_DIR}/carddatabase/data/\""
+  )
+  cockatrice_add_test(
+    NAME
+    lobby_dialogs_test
+    SOURCES
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_edit_avatar.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_report_user.cpp
+    ${CLIENT_SRC}/interface/widgets/utility/report_utils.cpp
+    ${CLIENT_SRC}/interface/pixel_map_generator.cpp
+    ${CLIENT_SRC}/interface/theme_config.cpp
+    ${CLIENT_SRC}/interface/theme_icon.cpp
+    ${CLIENT_SRC}/interface/theme_icon_badge.cpp
+    ${CLIENT_SRC}/interface/theme_icon_fill.cpp
+    ${CLIENT_SRC}/interface/theme_icon_ink.cpp
+    ${CLIENT_SRC}/interface/theme_icon_sticker.cpp
+    ${CLIENT_SRC}/interface/theme_manager.cpp
+    ${SETTINGS_SOURCES}
+    lobby_dialogs_test.cpp
+    LIBS
+    libcockatrice_network_client_abstract
+    libcockatrice_protocol
+    ${SETTINGS_LIBS}
+    INCLUDE_DIRS
+    ${SETTINGS_INCLUDE_DIRS}
+  )
+  cockatrice_add_test(
+    NAME
+    game_dialogs_test
+    SOURCES
+    ${CLIENT_SRC}/game_graphics/board/abstract_counter.cpp
+    ${CLIENT_SRC}/game_graphics/board/translate_counter_name.cpp
+    ${CLIENT_SRC}/game_graphics/dialogs/dlg_move_top_cards_until.cpp
+    ${SETTINGS_SOURCES}
+    game_dialogs_test.cpp
+    LIBS
+    libcockatrice_game
+    libcockatrice_filters
+    ${SETTINGS_LIBS}
+    INCLUDE_DIRS
+    ${SETTINGS_INCLUDE_DIRS}
+    ${CMAKE_CURRENT_SOURCE_DIR}/game
+  )
+  cockatrice_add_test(
+    NAME
+    crash_report_dialog_test
+    SOURCES
+    ${CLIENT_SRC}/client/crash/crash_reporter.cpp
+    ${CLIENT_SRC}/interface/logger.cpp
+    ${CLIENT_SRC}/interface/widgets/dialogs/dlg_crash_report.cpp
+    ${SETTINGS_SOURCES}
+    crash_report_dialog_test.cpp
+    LIBS
+    ${SETTINGS_LIBS}
+    INCLUDE_DIRS
+    ${SETTINGS_INCLUDE_DIRS}
+    DEFINITIONS
+    COCKATRICE_WITH_CRASH_REPORTING=0
   )
 endif()
