@@ -1,0 +1,54 @@
+# Copyright (C) 2026 by Bruno Alexandre Rosa
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, see <https://www.gnu.org/licenses/>.
+
+name: Semantic commits
+
+permissions:
+  pull-requests: read    # needed to list the pull request's commits
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+jobs:
+  subjects:
+    name: "Check the title and the commit subjects"
+    runs-on: ubuntu-slim
+
+    steps:
+    - name: "Check"
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        # A squash merge makes the title the commit subject on master.
+        TITLE: ${{ github.event.pull_request.title }}
+        COMMITS_URL: ${{ github.event.pull_request.commits_url }}
+        PATTERN: '^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9][a-z0-9._/-]*\))?!?: [^ ]'
+      run: |
+        for subject in 'ci: a' 'feat(web): a' 'fix!: a'; do [[ $subject =~ $PATTERN ]]; done
+        for subject in 'Fix a' 'feat:a' 'feat(Web): a' 'fixup! ci: a'; do [[ ! $subject =~ $PATTERN ]]; done
+
+        failed=0
+        while IFS= read -r subject; do
+          if [[ ! $subject =~ $PATTERN ]]; then
+            echo "::error::Not a semantic subject: $subject"
+            failed=1
+          fi
+        done < <(printf '%s\n' "$TITLE"; gh api --paginate "$COMMITS_URL" --jq '.[].commit.message | split("\n")[0]')
+        if ((failed)); then
+          echo "Write the title and every commit subject as type(scope): summary, scope optional."
+          echo "Types: build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test."
+          exit 1
+        fi
