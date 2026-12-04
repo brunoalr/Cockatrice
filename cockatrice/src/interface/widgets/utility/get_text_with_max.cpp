@@ -4,33 +4,20 @@
 
 class QWidget;
 
-QString getTextWithMax(QWidget *parent,
-                       const QString &title,
-                       const QString &label,
-                       QLineEdit::EchoMode mode,
-                       const QString &text,
-                       bool *ok,
-                       int max,
-                       Qt::WindowFlags flags,
-                       Qt::InputMethodHints inputMethodHints)
+QInputDialog *newTextDialogWithMax(QWidget *parent,
+                                   const QString &title,
+                                   const QString &label,
+                                   QLineEdit::EchoMode mode,
+                                   const QString &text,
+                                   int max)
 {
-    auto *dialog = new QInputDialog(parent, flags);
+    auto *dialog = new QInputDialog(parent);
     dialog->setWindowTitle(title);
     dialog->setLabelText(label);
     dialog->setTextValue(text);
     dialog->setTextEchoMode(mode);
-    dialog->setInputMethodHints(inputMethodHints);
 
     // find the qlineedit that this dialog holds, there should be only one
     dialog->findChild<QLineEdit *>()->setMaxLength(max);
-
-    const int ret = dialog->exec();
-    if (ok != nullptr) {
-        *ok = !!ret;
-    }
-    if (ret) {
-        return dialog->textValue();
-    } else {
-        return QString();
-    }
+    return dialog;
 }
