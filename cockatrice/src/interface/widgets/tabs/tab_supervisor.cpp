@@ -410,7 +410,7 @@ void TabSupervisor::initStartupTabs()
     if (SettingsCache::instance().tabs().getTabEdhRecOpen()) {
         addEdhrecMainTab();
     }
-    if (SettingsCache::instance().tabs().getTabArchidektOpen()) {
+    if (SettingsCache::instance().tabs().getTabArchidektOpen() && TabArchidekt::isReachable()) {
         addArchidektTab();
     }
     if (SettingsCache::instance().tabs().getTabDeckStorageOpen()) {
@@ -518,10 +518,9 @@ void TabSupervisor::resetTabsMenu()
     tabsMenu->addAction(aTabVisualDeckStorage);
     tabsMenu->addAction(aTabVisualDatabaseDisplay);
     tabsMenu->addAction(aTabEdhRec);
-#ifndef Q_OS_WASM
-    // Archidekt admits only http://localhost:3000, so a page cannot read it.
-    tabsMenu->addAction(aTabArchidekt);
-#endif
+    if (TabArchidekt::isReachable()) {
+        tabsMenu->addAction(aTabArchidekt);
+    }
     tabsMenu->addAction(aTabDeckStorage);
     tabsMenu->addAction(aTabReplays);
 }

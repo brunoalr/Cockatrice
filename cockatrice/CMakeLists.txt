@@ -20,6 +20,7 @@ set(cockatrice_SOURCES
     src/client/network/update/card_spoiler/spoiler_background_updater.cpp
     src/client/network/update/card_spoiler/spoiler_update_state.h
     src/client/network/update/card_spoiler/spoiler_file.cpp
+    src/client/network/web_relay.cpp
     src/client/crash/crash_reporter.cpp
     src/client/features/feature_intro.h
     src/client/features/feature_intro.cpp
