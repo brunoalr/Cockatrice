@@ -15,6 +15,7 @@
 #include "../server/user/user_list_proxy.h"
 #include "../utility/completer_utils.h"
 #include "../utility/line_edit_completer.h"
+#include "../utility/non_blocking_dialogs.h"
 #include "card/card_completer_proxy_model.h"
 #include "card/card_search_model.h"
 #include "card_database_display_model.h"
@@ -199,8 +200,7 @@ TabRoom::TabRoom(TabSupervisor *_tabSupervisor,
 
     auto *chatSettingsButton = new QToolButton;
     chatSettingsButton->setIcon(loadThemedIcon(QStringLiteral("icons/settings")));
-    chatSettingsButton->setMenu(chatSettingsMenu);
-    chatSettingsButton->setPopupMode(QToolButton::InstantPopup);
+    Dialogs::showMenuOnClick(chatSettingsButton, chatSettingsMenu);
 
     auto *sayHbox = new QHBoxLayout;
     sayHbox->addWidget(sayLabel);
@@ -581,13 +581,13 @@ void TabRoom::actClearChat()
 
 void TabRoom::actOpenChatSettings()
 {
-    DlgSettings settings(this);
-    settings.setTab(DlgSettings::MessagesPage);
+    auto *settings = new DlgSettings(this);
+    settings->setTab(DlgSettings::MessagesPage);
     // MainWindow is not the only place that opens DlgSettings: without the service
     // the General page's "What's new…" button and the User Interface "New" badge
     // are present but inert in this dialog.
-    settings.setFeatureIntroService(tabSupervisor->getFeatureIntroService());
-    settings.exec();
+    settings->setFeatureIntroService(tabSupervisor->getFeatureIntroService());
+    Dialogs::open(settings, {});
 }
 
 void TabRoom::actCompleterChanged()

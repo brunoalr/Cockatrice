@@ -1,11 +1,12 @@
 #include "dlg_deck_history.h"
 
+#include "../utility/non_blocking_dialogs.h"
+
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <libcockatrice/deck_list/deck_diff.h>
@@ -165,11 +166,13 @@ void DlgDeckHistory::onRestoreClicked()
     if (row < 0 || row >= versions.size()) {
         return;
     }
-    if (QMessageBox::question(this, tr("Restore version"),
-                              tr("Restore version %1 as the current deck content? This becomes a new version.")
-                                  .arg(versions.at(row).versionNo)) != QMessageBox::Yes) {
-        return;
-    }
-    emit restoreRequested(deckId, versions.at(row).content);
-    accept();
+    Dialogs::confirm(this, tr("Restore version"),
+                     tr("Restore version %1 as the current deck content? This becomes a new version.")
+                         .arg(versions.at(row).versionNo),
+                     [this, content = versions.at(row).content](bool confirmed) {
+                         if (confirmed) {
+                             emit restoreRequested(deckId, content);
+                             accept();
+                         }
+                     });
 }
