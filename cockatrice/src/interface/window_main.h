@@ -48,6 +48,7 @@
 #include <libcockatrice/network/client/abstract/abstract_client.h>
 #include <qtmetamacros.h>
 
+class CardDatabaseFetcher;
 class QAction;
 class QToolButton;
 class QWidget;
@@ -190,8 +191,8 @@ private:
     void confirmShutdown(std::function<void(bool closed)> then);
     void bringConfirmationForward();
     /**
-     * @brief Reloads the card database on a worker thread and runs checkUnknownSets() once the finished
-     *        snapshot has been swapped in.
+     * @brief Reloads the card database on a worker thread and, outside the web build, runs checkUnknownSets()
+     *        once the finished snapshot has been swapped in.
      *
      * The loader never runs checkUnknownSets() itself (see main.cpp); post-update loads that can introduce
      * new sets must own the check, and it has to run after the queued snapshot swap, not on the worker.
@@ -264,6 +265,9 @@ private:
     CardUpdateStage cardUpdateLoggedStage = CardUpdateStage::Unknown; ///< stage of the last logged progress update
     QElapsedTimer cardUpdateProgressLogTimer;                   ///< throttles progress logging to the running stage
     CardDatabaseUpdateStatusBar *cardUpdateStatusBar = nullptr; ///< status bar widget tracking the card database update
+#ifdef Q_OS_WASM
+    CardDatabaseFetcher *cardDatabaseFetcher = nullptr;
+#endif
     DlgViewLog *logviewDialog;
     GameReplay *replay;
     DlgTipOfTheDay *tip;
