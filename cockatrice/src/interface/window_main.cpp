@@ -133,6 +133,7 @@
 #include <utility>
 #ifdef Q_OS_WASM
 #include "../client/network/card_database_fetcher.h"
+#include "../client/network/fallback_font_fetcher.h"
 
 #include <emscripten/val.h>
 #endif
@@ -636,9 +637,12 @@ void MainWindow::createMenus()
     dbMenu->addAction(aManageSets);
     dbMenu->addAction(aEditTokens);
     dbMenu->addSeparator();
+#ifndef Q_OS_WASM
+    // A tab has no file manager to show a folder in, and the file picker of the last entry hangs a page.
     dbMenu->addAction(aOpenCustomFolder);
     dbMenu->addAction(aOpenCustomsetsFolder);
     dbMenu->addAction(aAddCustomSet);
+#endif
     dbMenu->addSeparator();
     dbMenu->addAction(aReloadCardDatabase);
 
@@ -658,7 +662,9 @@ void MainWindow::createMenus()
     helpMenu->addSeparator();
     helpMenu->addAction(aStatusBar);
     helpMenu->addAction(aViewLog);
+#ifndef Q_OS_WASM
     helpMenu->addAction(aOpenSettingsFolder);
+#endif
     helpMenu->addSeparator();
 #ifndef Q_OS_WASM
     helpMenu->addAction(aFirstRunWizard);
@@ -785,16 +791,20 @@ void MainWindow::startupConfigCheck()
     firstRunWizardActive = true;
     if (SettingsCache::instance().network().getClientVersion() == CLIENT_INFO_NOT_SET) {
         SettingsCache::instance().downloads().resetToDefaultURLs();
+        DlgConnect::ensureWebServer(SettingsCache::instance().servers());
     }
     SettingsCache::instance().network().setClientVersion(VERSION_STRING);
     const QUrl page(QString::fromStdString(emscripten::val::global("location")["href"].as<std::string>()));
     auto *fetcher = new CardDatabaseFetcher(page, SettingsCache::instance().getCachePath(), this);
+    cardDatabaseFetcher = fetcher;
     connect(fetcher, &CardDatabaseFetcher::fetched, this, &MainWindow::reloadCardDatabaseAndCheckSets);
     connect(fetcher, &CardDatabaseFetcher::failed, this, [this, fetcher](const QString &what) {
-        auto *warning =
-            new QMessageBox(QMessageBox::Warning, tr("Card database"),
-                            tr("The card database could not be downloaded, so cards are missing.\n\n%1").arg(what),
-                            QMessageBox::Retry | QMessageBox::Close, this);
+        const auto noticeName = QStringLiteral("cardDatabaseDownloadFailed");
+        delete findChild<QMessageBox *>(noticeName, Qt::FindDirectChildrenOnly); // NOSONAR: one notice, not a stack
+        auto *warning = new QMessageBox(QMessageBox::Warning, tr("Card database"),
+                                        tr("The card database could not be downloaded.\n\n%1").arg(what),
+                                        QMessageBox::Retry | QMessageBox::Close, this);
+        warning->setObjectName(noticeName);
         // Modeless and not focused: without cards a player can still connect and chat.
         warning->setWindowModality(Qt::NonModal);
         warning->setAttribute(Qt::WA_ShowWithoutActivating);
@@ -806,8 +816,12 @@ void MainWindow::startupConfigCheck()
         });
         warning->show();
     });
+    auto *fonts = new FallbackFontFetcher(page, this);
+    connect(fonts, &FallbackFontFetcher::finished, fonts, &QObject::deleteLater);
+    // The card database has a time limit for its whole download, so the fonts wait until the link is free.
+    connect(fetcher, &CardDatabaseFetcher::fetched, fonts, &FallbackFontFetcher::fetch);
+    connect(fetcher, &CardDatabaseFetcher::failed, fonts, &FallbackFontFetcher::fetch);
     fetcher->fetch();
-    actCheckCommanderBracketDefinitionUpdates();
 #else
     AtRiskDataWarning::warnAboutDataPathsInProgramDir(this, [this] { continueStartupConfigCheck(); });
 #endif
@@ -1656,7 +1670,10 @@ void MainWindow::reloadCardDatabaseAndCheckSets()
     auto *watcher = new QFutureWatcher<void>(this);
     connect(watcher, &QFutureWatcher<void>::finished, this, [watcher] {
         watcher->deleteLater();
+#ifndef Q_OS_WASM
+        // The web build adopted the new sets at the swap; this check would re-enable sets the player disabled.
         CardDatabaseManager::getInstance()->checkUnknownSets();
+#endif
     });
     watcher->setFuture(QtConcurrent::run([] { CardDatabaseManager::getInstance()->loadCardDatabases(); }));
 }
@@ -1945,10 +1962,15 @@ int MainWindow::getNextCustomSetPrefix(QDir dataDir)
 
 void MainWindow::actReloadCardDatabase()
 {
+#ifdef Q_OS_WASM
+    // The files live in memory only, so a reload downloads them again; that also retries a failed download.
+    cardDatabaseFetcher->fetch();
+#else
     const auto reloadOk1 = QtConcurrent::run([] {
         CardDatabaseManager::getInstance()->reloadCardDatabasesAndNotify();
         SettingsCache::instance().downloads().sync();
     });
+#endif
 }
 
 void MainWindow::actManageSets()
