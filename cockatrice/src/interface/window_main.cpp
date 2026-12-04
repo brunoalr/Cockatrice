@@ -61,6 +61,7 @@
 #include "widgets/settings_page/abstract_settings_page.h"
 #include "widgets/tabs/api/commander_spellbook/handle_commander_brackets.h"
 #include "widgets/tabs/tab.h"
+#include "widgets/utility/non_blocking_dialogs.h"
 #ifdef WITH_GUI_TEST
 #include "../game_graphics/pq_cockatrice_event_player.h"
 #include "pqEventObserver.h"
@@ -228,12 +229,12 @@ void MainWindow::actDisconnect()
 
 void MainWindow::actSinglePlayer()
 {
-    DlgLocalGameOptions dlg(this);
-    if (dlg.exec() != QDialog::Accepted) {
-        return;
-    }
-
-    startLocalGame(dlg.getOptions());
+    auto *dlg = new DlgLocalGameOptions(this);
+    Dialogs::open(dlg, [this, dlg](int result) {
+        if (result == QDialog::Accepted) {
+            startLocalGame(dlg->getOptions());
+        }
+    });
 }
 
 void MainWindow::startLocalGame(const LocalGameOptions &options)
@@ -266,14 +267,15 @@ void MainWindow::startLocalGame(const LocalGameOptions &options)
 
 void MainWindow::actWatchReplay()
 {
-    QFileDialog dlg(this, tr("Load replay"));
-    dlg.setDirectory(SettingsCache::instance().paths().getReplaysPath());
-    dlg.setNameFilters(QStringList() << QObject::tr("Cockatrice replays (*.cor)"));
-    if (!dlg.exec()) {
-        return;
-    }
+    auto *dlg = new QFileDialog(this, tr("Load replay"));
+    dlg->setDirectory(SettingsCache::instance().paths().getReplaysPath());
+    dlg->setNameFilters(QStringList() << QObject::tr("Cockatrice replays (*.cor)"));
+    connect(dlg, &QFileDialog::fileSelected, this, &MainWindow::watchReplayFile);
+    Dialogs::open(dlg, {});
+}
 
-    QString fileName = dlg.selectedFiles().at(0);
+void MainWindow::watchReplayFile(const QString &fileName)
+{
     QFile file(fileName);
     if (!file.open(QIODevice::ReadOnly)) {
         return;
@@ -315,13 +317,12 @@ void MainWindow::actFullScreen(bool checked)
 
 void MainWindow::actSettings()
 {
-    DlgSettings dlg(this);
-    dlg.setFeatureIntroService(tabSupervisor->getFeatureIntroService());
-    auto *generalPage = qobject_cast<GeneralSettingsPage *>(dlg.page(DlgSettings::GeneralPage));
+    auto *dlg = new DlgSettings(this);
+    dlg->setFeatureIntroService(tabSupervisor->getFeatureIntroService());
+    auto *generalPage = qobject_cast<GeneralSettingsPage *>(dlg->page(DlgSettings::GeneralPage));
     connect(generalPage, &GeneralSettingsPage::cardDatabaseUpdateRequested, this, &MainWindow::actCheckCardUpdates);
-    dlg.exec();
     // The channel may have changed while the dialog was up.
-    syncPendingClientUpdateChannel();
+    Dialogs::open(dlg, [this](int) { syncPendingClientUpdateChannel(); });
 }
 
 void MainWindow::actWhatsNew()
@@ -331,30 +332,28 @@ void MainWindow::actWhatsNew()
 
 void MainWindow::openWhatsNew(const QString &surface)
 {
-    DlgWhatsNew dlg(tabSupervisor->getFeatureIntroService(), this);
+    auto *dlg = new DlgWhatsNew(tabSupervisor->getFeatureIntroService(), this);
     if (!surface.isEmpty()) {
-        dlg.setSurfaceFilter(surface);
+        dlg->setSurfaceFilter(surface);
     }
     // The index closes itself when an entry asks for settings, so remember the
-    // request and open the page after exec() returns. Opening it inside the signal
+    // request and open the page after the index has closed. Opening it inside the signal
     // would stack a second modal on the index, which the base path (where a
     // settings dialog is already behind the index) does not do.
-    QString requestedPage;
-    QString requestedQuery;
-    connect(&dlg, &DlgWhatsNew::settingsRequested, this,
-            [&requestedPage, &requestedQuery](const QString &pageKey, const QString &query) {
-                requestedPage = pageKey;
-                requestedQuery = query;
-            });
-    dlg.exec();
-    if (!requestedPage.isEmpty()) {
-        DlgSettings settings(this);
-        settings.setFeatureIntroService(tabSupervisor->getFeatureIntroService());
-        settings.openSetting(requestedPage, requestedQuery);
-        settings.exec();
-    }
-    // The dialog marked what it displayed as shown, so the glyph drops to neutral.
-    updateFeatureIntroButton();
+    auto requested = std::make_shared<std::pair<QString, QString>>();
+    connect(dlg, &DlgWhatsNew::settingsRequested, this,
+            [requested](const QString &pageKey, const QString &query) { *requested = {pageKey, query}; });
+    Dialogs::open(dlg, [this, requested](int) {
+        if (requested->first.isEmpty()) {
+            // The dialog marked what it displayed as shown, so the glyph drops to neutral.
+            updateFeatureIntroButton();
+            return;
+        }
+        auto *settings = new DlgSettings(this);
+        settings->setFeatureIntroService(tabSupervisor->getFeatureIntroService());
+        settings->openSetting(requested->first, requested->second);
+        Dialogs::open(settings, [this](int) { updateFeatureIntroButton(); });
+    });
 }
 
 void MainWindow::showFeatureIntrosForCurrentSurface()
@@ -436,7 +435,7 @@ void MainWindow::actExit()
 
 void MainWindow::actAbout()
 {
-    QMessageBox mb(
+    auto *mb = new QMessageBox(
         QMessageBox::NoIcon, tr("About Cockatrice"),
         QString("<font size=\"8\"><b>Cockatrice</b></font> (" + QString::fromStdString(BUILD_ARCHITECTURE) + ")<br>" +
                 tr("Version") + QString(" %1").arg(VERSION_STRING) + "<br><br><b><a href='" + GITHUB_PAGES_URL + "'>" +
@@ -452,11 +451,11 @@ void MainWindow::actAbout()
                 GITHUB_TROUBLESHOOTING_URL + "'>" + tr("Troubleshooting") + "</a><br>" + "<a href='" + GITHUB_FAQ_URL +
                 "'>" + tr("F.A.Q.") + "</a><br>"),
         QMessageBox::Ok, this);
-    mb.setIconPixmap(
+    mb->setIconPixmap(
         themePixmap(QStringLiteral("cockatrice")).scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    mb.setTextInteractionFlags(Qt::TextBrowserInteraction);
-    mb.setObjectName("aboutDialog");
-    mb.exec();
+    mb->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    mb->setObjectName("aboutDialog");
+    Dialogs::open(mb, {});
 }
 
 void MainWindow::actTips()
@@ -474,10 +473,10 @@ void MainWindow::actTips()
 void MainWindow::actUpdate()
 {
 #ifndef Q_OS_WASM
-    DlgUpdate dlg(this);
-    connect(&dlg, &DlgUpdate::checkFinished, this, &MainWindow::checkClientUpdatesFinished);
-    connect(&dlg, &DlgUpdate::notesShown, this, &MainWindow::onClientUpdateNotesShown);
-    dlg.exec();
+    auto *dlg = new DlgUpdate(this);
+    connect(dlg, &DlgUpdate::checkFinished, this, &MainWindow::checkClientUpdatesFinished);
+    connect(dlg, &DlgUpdate::notesShown, this, &MainWindow::onClientUpdateNotesShown);
+    Dialogs::open(dlg, {});
 #endif
 }
 
@@ -492,10 +491,10 @@ void MainWindow::actOpenPendingClientUpdate()
     }
 
     // The startup check already fetched this release; reuse it.
-    DlgUpdate dlg(this, pendingClientUpdate, pendingClientUpdateCompatible);
-    connect(&dlg, &DlgUpdate::checkFinished, this, &MainWindow::checkClientUpdatesFinished);
-    connect(&dlg, &DlgUpdate::notesShown, this, &MainWindow::onClientUpdateNotesShown);
-    dlg.exec();
+    auto *dlg = new DlgUpdate(this, pendingClientUpdate, pendingClientUpdateCompatible);
+    connect(dlg, &DlgUpdate::checkFinished, this, &MainWindow::checkClientUpdatesFinished);
+    connect(dlg, &DlgUpdate::notesShown, this, &MainWindow::onClientUpdateNotesShown);
+    Dialogs::open(dlg, {});
 #endif
 }
 
@@ -519,7 +518,8 @@ void MainWindow::actOpenSettingsFolder()
 #ifdef WITH_GUI_TEST
 void MainWindow::actRecord()
 {
-    QString filename = QFileDialog::getSaveFileName(this, tr("Test File Name"), QString(), tr("XML Files (*.xml)"));
+    const QString filename = QFileDialog::getSaveFileName( // blocking-ok: GUI test recording, WITH_GUI_TEST builds only
+        this, tr("Test File Name"), QString(), tr("XML Files (*.xml)"));
     if (!filename.isEmpty()) {
         testUtility->recordTests(filename);
     }
@@ -527,7 +527,8 @@ void MainWindow::actRecord()
 
 void MainWindow::actPlayRecording()
 {
-    QString filename = QFileDialog::getOpenFileName(this, tr("Test File Name"), QString(), tr("XML Files (*.xml)"));
+    const QString filename = QFileDialog::getOpenFileName( // blocking-ok: GUI test playback, WITH_GUI_TEST builds only
+        this, tr("Test File Name"), QString(), tr("XML Files (*.xml)"));
     if (!filename.isEmpty()) {
         testUtility->playTests(filename);
     }
@@ -537,14 +538,14 @@ void MainWindow::actTestUpdateAvailable()
 {
     DlgUpdate dlg(this);
     dlg.showReleaseForTest(true, false);
-    dlg.exec();
+    dlg.exec(); // blocking-ok: GUI test dialog, WITH_GUI_TEST builds only
 }
 
 void MainWindow::actTestUpdateUpToDate()
 {
     DlgUpdate dlg(this);
     dlg.showReleaseForTest(false, false);
-    dlg.exec();
+    dlg.exec(); // blocking-ok: GUI test dialog, WITH_GUI_TEST builds only
 }
 #endif
 
@@ -921,8 +922,13 @@ void MainWindow::startupConfigCheck()
     CardDatabaseManager::getInstance()->checkUnknownSets();
     actCheckCommanderBracketDefinitionUpdates();
 #else
-    AtRiskDataWarning::warnAboutDataPathsInProgramDir(this);
+    AtRiskDataWarning::warnAboutDataPathsInProgramDir(this, [this] { continueStartupConfigCheck(); });
+#endif
+}
 
+#ifndef Q_OS_WASM
+void MainWindow::continueStartupConfigCheck()
+{
     const bool isCleanInstall = SettingsCache::instance().network().getClientVersion() == CLIENT_INFO_NOT_SET;
 
     // Seed the feature introductions before setClientVersion() below overwrites the
@@ -961,92 +967,121 @@ void MainWindow::startupConfigCheck()
     actCheckCommanderBracketDefinitionUpdates();
 
     if (isCleanInstall) {
-        // no config found, 99% new clean install
-        qCInfo(WindowMainStartupVersionLog)
-            << "Startup: old client version empty, assuming first start after clean install";
-        SettingsCache::instance().downloads().resetToDefaultURLs(); // populate the download urls
-        SettingsCache::instance().network().setClientVersion(VERSION_STRING);
-        actCheckServerUpdates();
-        runFirstRunWizard(true);
-
-        if (QString(VERSION_STRING).contains("custom", Qt::CaseInsensitive)) {
-            SettingsCache::instance().updates().setCheckUpdatesOnStartup(false);
-        } else if (QString(VERSION_STRING).contains("beta", Qt::CaseInsensitive)) {
-            SettingsCache::instance().updates().setUpdateReleaseChannelIndex(1);
-        }
+        startAfterCleanInstall();
     } else if (SettingsCache::instance().network().getClientVersion() != VERSION_STRING) {
-        // config found, from another (presumably older) version
-        qCInfo(WindowMainStartupVersionLog)
-            << "Startup: old client version" << SettingsCache::instance().network().getClientVersion()
-            << "differs, assuming first start after update";
-        if (SettingsCache::instance().updates().getNotifyAboutNewVersion()) {
-            alertForcedOracleRun(VERSION_STRING, true);
-        }
-
-        qCInfo(WindowMainStartupShortcutsLog) << "Migrating shortcuts after update detected.";
-        SettingsCache::instance().shortcuts().migrateShortcuts();
-
-        if (SettingsCache::instance().updates().getCheckUpdatesOnStartup()) {
-            if (QString(VERSION_STRING).contains("custom", Qt::CaseInsensitive)) {
-                qCInfo(WindowMainStartupShortcutsLog) << "Update has changed to custom version, disabling auto update";
-                SettingsCache::instance().updates().setCheckUpdatesOnStartup(false);
-            } else {
-                int channel = 0;
-                if (QString(VERSION_STRING).contains("beta", Qt::CaseInsensitive)) {
-                    channel = 1;
-                }
-                if (SettingsCache::instance().getUpdateReleaseChannelIndex() != channel) {
-                    qCInfo(WindowMainStartupShortcutsLog) << "Update has changed beta state, updating release channel.";
-                    SettingsCache::instance().updates().setUpdateReleaseChannelIndex(channel);
-                }
-            }
-        }
-
-        SettingsCache::instance().network().setClientVersion(VERSION_STRING);
+        startAfterUpdate();
     } else {
-        // previous config from this version found
-        qCInfo(WindowMainStartupVersionLog) << "Startup: found config with current version";
+        startOnCurrentVersion();
+    }
+}
 
-        if (SettingsCache::instance().updates().getCardUpdateCheckRequired()) {
-            if (SettingsCache::instance().updates().getStartupCardUpdateCheckPromptForUpdate()) {
-                auto startupCardCheckDialog = new DlgStartupCardCheck(this);
+void MainWindow::startAfterCleanInstall()
+{
+    // no config found, 99% new clean install
+    qCInfo(WindowMainStartupVersionLog)
+        << "Startup: old client version empty, assuming first start after clean install";
+    SettingsCache::instance().downloads().resetToDefaultURLs(); // populate the download urls
+    SettingsCache::instance().network().setClientVersion(VERSION_STRING);
+    actCheckServerUpdates();
+    runFirstRunWizard(true);
 
-                if (startupCardCheckDialog->exec() == QDialog::Accepted) {
-                    switch (startupCardCheckDialog->group->checkedId()) {
-                        case 0: // foreground
-                            actCheckCardUpdates();
-                            break;
-                        case 1: // background
-                            actCheckCardUpdatesBackground();
-                            break;
-                        case 2: // background + always
-                            SettingsCache::instance().updates().setStartupCardUpdateCheckPromptForUpdate(false);
-                            SettingsCache::instance().updates().setStartupCardUpdateCheckAlwaysUpdate(true);
-                            actCheckCardUpdatesBackground();
-                            break;
-                        case 3: // don't prompt again + don't run
-                            SettingsCache::instance().updates().setStartupCardUpdateCheckPromptForUpdate(false);
-                            SettingsCache::instance().updates().setStartupCardUpdateCheckAlwaysUpdate(false);
-                            break;
-                        default:
-                            break;
-                    }
-                }
-            } else if (SettingsCache::instance().updates().getStartupCardUpdateCheckAlwaysUpdate()) {
-                actCheckCardUpdatesBackground();
+    if (QString(VERSION_STRING).contains("custom", Qt::CaseInsensitive)) {
+        SettingsCache::instance().updates().setCheckUpdatesOnStartup(false);
+    } else if (QString(VERSION_STRING).contains("beta", Qt::CaseInsensitive)) {
+        SettingsCache::instance().updates().setUpdateReleaseChannelIndex(1);
+    }
+}
+
+void MainWindow::startAfterUpdate()
+{
+    // config found, from another (presumably older) version
+    qCInfo(WindowMainStartupVersionLog) << "Startup: old client version"
+                                        << SettingsCache::instance().network().getClientVersion()
+                                        << "differs, assuming first start after update";
+    if (SettingsCache::instance().updates().getNotifyAboutNewVersion()) {
+        alertForcedOracleRun(VERSION_STRING, true);
+    }
+
+    qCInfo(WindowMainStartupShortcutsLog) << "Migrating shortcuts after update detected.";
+    SettingsCache::instance().shortcuts().migrateShortcuts();
+
+    if (SettingsCache::instance().updates().getCheckUpdatesOnStartup()) {
+        if (QString(VERSION_STRING).contains("custom", Qt::CaseInsensitive)) {
+            qCInfo(WindowMainStartupShortcutsLog) << "Update has changed to custom version, disabling auto update";
+            SettingsCache::instance().updates().setCheckUpdatesOnStartup(false);
+        } else {
+            int channel = 0;
+            if (QString(VERSION_STRING).contains("beta", Qt::CaseInsensitive)) {
+                channel = 1;
             }
-        }
-
-        // Run the tips dialog only on subsequent startups.
-        // On the first run after an install/update the startup is already crowded enough
-        if (tip->successfulInit && SettingsCache::instance().personal().getShowTipsOnStartup() &&
-            tip->newTipsAvailable) {
-            tip->raise();
-            tip->show();
+            if (SettingsCache::instance().getUpdateReleaseChannelIndex() != channel) {
+                qCInfo(WindowMainStartupShortcutsLog) << "Update has changed beta state, updating release channel.";
+                SettingsCache::instance().updates().setUpdateReleaseChannelIndex(channel);
+            }
         }
     }
-#endif
+
+    SettingsCache::instance().network().setClientVersion(VERSION_STRING);
 }
+
+void MainWindow::startOnCurrentVersion()
+{
+    // previous config from this version found
+    qCInfo(WindowMainStartupVersionLog) << "Startup: found config with current version";
+
+    if (!SettingsCache::instance().updates().getCardUpdateCheckRequired()) {
+        showStartupTips();
+        return;
+    }
+    if (SettingsCache::instance().updates().getStartupCardUpdateCheckPromptForUpdate()) {
+        auto *startupCardCheckDialog = new DlgStartupCardCheck(this);
+        Dialogs::open(startupCardCheckDialog, [this, startupCardCheckDialog](int result) {
+            if (result == QDialog::Accepted) {
+                applyStartupCardCheckChoice(startupCardCheckDialog->group->checkedId());
+            }
+            showStartupTips();
+        });
+        return;
+    }
+    if (SettingsCache::instance().updates().getStartupCardUpdateCheckAlwaysUpdate()) {
+        actCheckCardUpdatesBackground();
+    }
+    showStartupTips();
+}
+
+void MainWindow::applyStartupCardCheckChoice(int choice)
+{
+    switch (choice) {
+        case 0: // foreground
+            actCheckCardUpdates();
+            break;
+        case 1: // background
+            actCheckCardUpdatesBackground();
+            break;
+        case 2: // background + always
+            SettingsCache::instance().updates().setStartupCardUpdateCheckPromptForUpdate(false);
+            SettingsCache::instance().updates().setStartupCardUpdateCheckAlwaysUpdate(true);
+            actCheckCardUpdatesBackground();
+            break;
+        case 3: // don't prompt again + don't run
+            SettingsCache::instance().updates().setStartupCardUpdateCheckPromptForUpdate(false);
+            SettingsCache::instance().updates().setStartupCardUpdateCheckAlwaysUpdate(false);
+            break;
+        default:
+            break;
+    }
+}
+
+// Run the tips dialog only on subsequent startups.
+// On the first run after an install/update the startup is already crowded enough
+void MainWindow::showStartupTips()
+{
+    if (tip->successfulInit && SettingsCache::instance().personal().getShowTipsOnStartup() && tip->newTipsAvailable) {
+        tip->raise();
+        tip->show();
+    }
+}
+#endif
 
 void MainWindow::runFirstRunWizard(bool firstRun)
 {
@@ -1167,21 +1202,24 @@ bool MainWindow::startupDestinationConnectsToServer() const
 
 void MainWindow::alertForcedOracleRun(const QString &version, bool isUpdate)
 {
+    const auto launchOracle = [this] {
+        actCheckCardUpdates();
+        actCheckServerUpdates();
+        actCheckCommanderBracketDefinitionUpdates();
+    };
     if (isUpdate) {
-        QMessageBox::information(this, tr("New Version"),
-                                 tr("Congratulations on updating to Cockatrice %1!\n"
-                                    "Oracle will now launch to update your card database.")
-                                     .arg(version));
+        Dialogs::information(this, tr("New Version"),
+                             tr("Congratulations on updating to Cockatrice %1!\n"
+                                "Oracle will now launch to update your card database.")
+                                 .arg(version),
+                             launchOracle);
     } else {
-        QMessageBox::information(this, tr("Cockatrice installed"),
-                                 tr("Congratulations on installing Cockatrice %1!\n"
-                                    "Oracle will now launch to install the initial card database.")
-                                     .arg(version));
+        Dialogs::information(this, tr("Cockatrice installed"),
+                             tr("Congratulations on installing Cockatrice %1!\n"
+                                "Oracle will now launch to install the initial card database.")
+                                 .arg(version),
+                             launchOracle);
     }
-
-    actCheckCardUpdates();
-    actCheckServerUpdates();
-    actCheckCommanderBracketDefinitionUpdates();
 }
 
 MainWindow::~MainWindow()
@@ -1238,69 +1276,80 @@ void MainWindow::actShow()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    switch (shutdownState) {
-        case ShutdownState::Accepted:
-            // A duplicate close for a shutdown that already went through (Qt delivers the event
+    switch (shutdownChain.state()) {
+        case ShutdownChain::State::Accepted:
+            // The second pass of an agreed shutdown, or a duplicate close for it (Qt delivers the event
             // twice on some platforms). Accepting it again keeps the quit that is already under
             // way; ignoring it would cancel it.
             event->accept();
             return;
-        case ShutdownState::Confirming:
+        case ShutdownChain::State::Confirming:
             // A second close request arrived while one of our own confirmations is up. Another
             // program asking us to close - an installer replacing our files, for one - looks
-            // exactly like this, and accepting it would be destructive: close() hides this
-            // window, hides the dialog with it, and leaves the process running inside the nested
-            // loop that dialog opened. Nothing can reach that loop afterwards, so the process
-            // stays alive with no window and every later close request is accepted into the same
-            // dead end. Refuse this one and leave the question in front of the user; the shutdown
+            // exactly like this, and accepting it would be destructive: the window would close and
+            // the application quit with the question unanswered, losing an unsaved deck.
+            // Refuse this one and leave the question in front of the user; the shutdown
             // that is already running finishes as soon as they answer it.
             event->ignore();
             return;
-        case ShutdownState::Idle:
+        case ShutdownChain::State::Idle:
             break;
     }
-    shutdownState = ShutdownState::Confirming;
-
-#ifndef Q_OS_WASM
-    if (cardUpdateProcess && cardUpdateProcess->state() != QProcess::NotRunning) {
-        const QString runningFor = cardUpdateStatusBar ? cardUpdateStatusBar->statusText() : QString();
-        const QString message = runningFor.isEmpty()
-                                    ? tr("A card database update is still running. Quitting now will cancel it.\n"
-                                         "Are you sure you want to quit?")
-                                    : tr("A card database update is still running: %1.\nQuitting now will cancel it.\n"
-                                         "Are you sure you want to quit?")
-                                          .arg(runningFor);
-        if (!QtUtils::confirm(this, tr("Are you sure?"), message, QMessageBox::No)) {
-            event->ignore();
-            shutdownState = ShutdownState::Idle;
-            return;
-        }
-    }
-#endif
-
-    if (!tabSupervisor->close()) {
-        event->ignore();
-        shutdownState = ShutdownState::Idle;
-        return;
-    }
-    tip->close();
-
-    event->accept();
-    shutdownState = ShutdownState::Accepted;
-    SettingsCache::instance().layouts().setMainWindowGeometry(saveGeometry());
-    tabSupervisor->deleteLater();
+    // With nothing to ask the shutdown is agreed here. Otherwise the questions answer later, and the
+    // window closes in a second pass once all of them said yes.
+    confirmShutdown({});
+    event->setAccepted(shutdownChain.state() == ShutdownChain::State::Accepted);
 }
 
-bool MainWindow::closeForUpdate()
+void MainWindow::confirmShutdown(std::function<void(bool closed)> then)
 {
-    // A shutdown is already being handled (e.g. this is reached from a nested event loop while
-    // closeEvent() is blocked on a user prompt). close() would hit the re-entrancy guard and return
-    // true without any shutdown having happened, so report faithfully instead: the caller must keep
-    // the process alive until the user resolves whatever is blocking the close.
-    if (shutdownState != ShutdownState::Idle) {
-        return false;
+    QList<ShutdownChain::Step> steps;
+#ifndef Q_OS_WASM
+    steps.append({this, [this](const ShutdownChain::Answer &answer) { confirmCancellingCardUpdate(answer); }});
+#endif
+    steps.append(tabSupervisor->closeSteps());
+
+    shutdownChain.start(steps, [this, then = std::move(then)](bool accepted) {
+        if (accepted) {
+            tip->close();
+            SettingsCache::instance().layouts().setMainWindowGeometry(saveGeometry());
+            tabSupervisor->deleteLater();
+            close();
+        }
+        if (then) {
+            then(accepted);
+        }
+    });
+}
+
+#ifndef Q_OS_WASM
+void MainWindow::confirmCancellingCardUpdate(const ShutdownChain::Answer &answer)
+{
+    if (!cardUpdateProcess || cardUpdateProcess->state() == QProcess::NotRunning) {
+        answer(true);
+        return;
     }
-    return close();
+    const QString runningFor = cardUpdateStatusBar ? cardUpdateStatusBar->statusText() : QString();
+    const QString message = runningFor.isEmpty()
+                                ? tr("A card database update is still running. Quitting now will cancel it.\n"
+                                     "Are you sure you want to quit?")
+                                : tr("A card database update is still running: %1.\nQuitting now will cancel it.\n"
+                                     "Are you sure you want to quit?")
+                                      .arg(runningFor);
+    Dialogs::confirm(this, tr("Are you sure?"), message, answer, QMessageBox::No);
+}
+#endif
+
+void MainWindow::closeForUpdate(std::function<void(bool closed)> then)
+{
+    // A shutdown is already being handled: a question is up, or it was accepted and the window
+    // is closing. Report faithfully: the caller must keep the process alive until the user
+    // resolves whatever is blocking the close.
+    if (shutdownChain.state() != ShutdownChain::State::Idle) {
+        then(false);
+        return;
+    }
+    confirmShutdown(std::move(then));
 }
 
 void MainWindow::requestInstallerClose()
@@ -1308,10 +1357,17 @@ void MainWindow::requestInstallerClose()
     // The same shutdown the in-app updater asks for: close the window, flush settings and let
     // the tabs answer their own prompts. Never a forced quit - ending a process that has not
     // agreed is the installer's separate force-close answer, not this one.
-    if (closeForUpdate()) {
-        QTimer::singleShot(0, qApp, [] { QCoreApplication::exit(0); });
-        return;
-    }
+    closeForUpdate([this](bool closed) {
+        if (closed) {
+            QTimer::singleShot(0, qApp, [] { QCoreApplication::exit(0); });
+        } else {
+            bringConfirmationForward();
+        }
+    });
+}
+
+void MainWindow::bringConfirmationForward()
+{
     // A confirmation is already up, or a shutdown is in progress. Bring it forward: an
     // installer prompt behind a hidden confirmation is the deadlock this request exists to
     // break, and the user has to be able to answer it. showWindowIfHidden() also clears
@@ -1428,25 +1484,26 @@ void MainWindow::cardDatabaseLoadingFailed()
         return;
     }
     askedForDbUpdater = true;
-    QMessageBox msgBox;
-    msgBox.setWindowTitle(tr("Card database"));
-    msgBox.setIcon(QMessageBox::Question);
-    msgBox.setText(tr("Cockatrice is unable to load the card database.\n"
-                      "Do you want to update your card database now?\n"
-                      "If unsure or first time user, choose \"Yes\""));
+    auto msgBox = std::make_unique<QMessageBox>();
+    msgBox->setWindowTitle(tr("Card database"));
+    msgBox->setIcon(QMessageBox::Question);
+    msgBox->setText(tr("Cockatrice is unable to load the card database.\n"
+                       "Do you want to update your card database now?\n"
+                       "If unsure or first time user, choose \"Yes\""));
 
-    QPushButton *yesButton = msgBox.addButton(tr("Yes"), QMessageBox::YesRole);
-    msgBox.addButton(tr("No"), QMessageBox::NoRole);
-    QPushButton *settingsButton = msgBox.addButton(tr("Open settings"), QMessageBox::ActionRole);
-    msgBox.setDefaultButton(yesButton);
+    QPushButton *yesButton = msgBox->addButton(tr("Yes"), QMessageBox::YesRole);
+    msgBox->addButton(tr("No"), QMessageBox::NoRole);
+    const QPushButton *openSettingsButton = msgBox->addButton(tr("Open settings"), QMessageBox::ActionRole);
+    msgBox->setDefaultButton(yesButton);
 
-    msgBox.exec();
-
-    if (msgBox.clickedButton() == yesButton) {
-        actCheckCardUpdates();
-    } else if (msgBox.clickedButton() == settingsButton) {
-        actSettings();
-    }
+    Dialogs::open(msgBox.release(),
+                  Dialogs::whileAlive(this, [this, yesButton, openSettingsButton](const QAbstractButton *clicked) {
+                      if (clicked == yesButton) {
+                          actCheckCardUpdates();
+                      } else if (clicked == openSettingsButton) {
+                          actSettings();
+                      }
+                  }));
 }
 
 void MainWindow::cardDatabaseNewSetsFound(int numUnknownSets, QStringList unknownSetsNames)
@@ -1458,38 +1515,42 @@ void MainWindow::cardDatabaseNewSetsFound(int numUnknownSets, QStringList unknow
         return;
     }
 
-    QMessageBox msgBox(this);
-    msgBox.setWindowTitle(tr("New sets found"));
-    msgBox.setIcon(QMessageBox::Question);
-    msgBox.setText(tr("%n new set(s) found in the card database\n"
-                      "Set code(s): %1\n"
-                      "Do you want to enable it/them?",
-                      "", numUnknownSets)
-                       .arg(unknownSetsNames.join(", ")));
+    // The answer applies to every unknown set, so only the prompt that lists the current ones may stay open.
+    const auto promptName = QStringLiteral("newSetsPrompt");
+    delete findChild<QMessageBox *>(promptName, Qt::FindDirectChildrenOnly); // NOSONAR: drops its pending answer too
+    auto *msgBox = new QMessageBox(this);
+    msgBox->setObjectName(promptName);
+    msgBox->setWindowTitle(tr("New sets found"));
+    msgBox->setIcon(QMessageBox::Question);
+    msgBox->setText(tr("%n new set(s) found in the card database\n"
+                       "Set code(s): %1\n"
+                       "Do you want to enable it/them?",
+                       "", numUnknownSets)
+                        .arg(unknownSetsNames.join(", ")));
 
-    QPushButton *yesButton = msgBox.addButton(tr("Yes"), QMessageBox::YesRole);
-    QPushButton *yesAlwaysButton = msgBox.addButton(tr("Yes, always enable"), QMessageBox::YesRole);
-    QPushButton *noButton = msgBox.addButton(tr("No"), QMessageBox::NoRole);
-    QPushButton *settingsButton = msgBox.addButton(tr("View sets"), QMessageBox::ActionRole);
-    msgBox.setDefaultButton(yesButton);
+    QPushButton *yesButton = msgBox->addButton(tr("Yes"), QMessageBox::YesRole);
+    const QPushButton *yesAlwaysButton = msgBox->addButton(tr("Yes, always enable"), QMessageBox::YesRole);
+    const QPushButton *noButton = msgBox->addButton(tr("No"), QMessageBox::NoRole);
+    const QPushButton *viewSetsButton = msgBox->addButton(tr("View sets"), QMessageBox::ActionRole);
+    msgBox->setDefaultButton(yesButton);
 
-    msgBox.exec();
-
-    if (msgBox.clickedButton() == yesButton) {
-        CardDatabaseManager::getInstance()->enableAllUnknownSets();
-        const auto reloadOk1 =
-            QtConcurrent::run([] { CardDatabaseManager::getInstance()->reloadCardDatabasesAndNotify(); });
-    } else if (msgBox.clickedButton() == yesAlwaysButton) {
-        CardDatabaseManager::getInstance()->enableAllUnknownSets();
-        const auto reloadOk1 =
-            QtConcurrent::run([] { CardDatabaseManager::getInstance()->reloadCardDatabasesAndNotify(); });
-        SettingsCache::instance().updates().setAlwaysEnableNewSets(true);
-    } else if (msgBox.clickedButton() == noButton) {
-        CardDatabaseManager::getInstance()->markAllSetsAsKnown();
-    } else if (msgBox.clickedButton() == settingsButton) {
-        CardDatabaseManager::getInstance()->markAllSetsAsKnown();
-        actManageSets();
-    }
+    Dialogs::open(msgBox, [this, yesButton, yesAlwaysButton, noButton, viewSetsButton](const QAbstractButton *clicked) {
+        if (clicked == yesButton) {
+            CardDatabaseManager::getInstance()->enableAllUnknownSets();
+            const auto reloadOk1 =
+                QtConcurrent::run([] { CardDatabaseManager::getInstance()->reloadCardDatabasesAndNotify(); });
+        } else if (clicked == yesAlwaysButton) {
+            CardDatabaseManager::getInstance()->enableAllUnknownSets();
+            const auto reloadOk1 =
+                QtConcurrent::run([] { CardDatabaseManager::getInstance()->reloadCardDatabasesAndNotify(); });
+            SettingsCache::instance().updates().setAlwaysEnableNewSets(true);
+        } else if (clicked == noButton) {
+            CardDatabaseManager::getInstance()->markAllSetsAsKnown();
+        } else if (clicked == viewSetsButton) {
+            CardDatabaseManager::getInstance()->markAllSetsAsKnown();
+            actManageSets();
+        }
+    });
 }
 
 void MainWindow::cardDatabaseAllNewSetsEnabled()
@@ -1512,15 +1573,15 @@ void MainWindow::cardDatabaseAllNewSetsEnabled()
             // The onboarding wizard owns the first-run messaging on a clean install.
             return;
         }
-        QMessageBox::information(
+        // The reload above replaces the set instances, so Manage Sets must open
+        // only after the finished snapshot has been swapped in.
+        Dialogs::information(
             this, tr("Welcome"),
             tr("Hi! It seems like you're running this version of Cockatrice for the first time.\nAll the sets in the "
                "card "
                "database have been enabled.\nRead more about changing the set order or disabling specific sets and "
-               "consequent effects in the \"Manage Sets\" dialog."));
-        // The reload above replaces the set instances, so Manage Sets must open
-        // only after the finished snapshot has been swapped in.
-        actManageSets();
+               "consequent effects in the \"Manage Sets\" dialog."),
+            [this] { actManageSets(); });
     });
     watcher->setFuture(QtConcurrent::run([cardDatabase] { cardDatabase->reloadCardDatabasesAndNotify(); }));
 }
@@ -1558,9 +1619,9 @@ void MainWindow::createCardUpdateProcess(bool background)
             announceCardUpdateRunning();
             return;
         }
-        QMessageBox::information(this, tr("Information"),
-                                 tr("The card database updater is already open.\n"
-                                    "Look for the Oracle window - it may be behind this one."));
+        Dialogs::information(this, tr("Information"),
+                             tr("The card database updater is already open.\n"
+                                "Look for the Oracle window - it may be behind this one."));
         return;
     }
 
@@ -1617,10 +1678,11 @@ void MainWindow::createCardUpdateProcess(bool background)
     if (updaterCmd.isEmpty()) {
         qCWarning(CardDatabaseUpdateLog) << "Unable to locate the card database updater; looked for"
                                          << dir.absoluteFilePath(binaryName);
-        QMessageBox::warning(this, tr("Error"),
-                             tr("Unable to run the card database updater: ") + dir.absoluteFilePath(binaryName));
-        exitCardDatabaseUpdate(false);
-        emit cardDatabaseUpdateFinished(false);
+        Dialogs::warning(this, tr("Error"),
+                         tr("Unable to run the card database updater: ") + dir.absoluteFilePath(binaryName), [this] {
+                             exitCardDatabaseUpdate(false);
+                             emit cardDatabaseUpdateFinished(false);
+                         });
         return;
     }
 
@@ -1759,8 +1821,8 @@ void MainWindow::cardUpdateError(QProcess::ProcessError err)
 
     qCWarning(CardDatabaseUpdateLog) << "The card database updater exited with an error:" << error;
     exitCardDatabaseUpdate(false);
-    QMessageBox::warning(this, tr("Error"), tr("The card database updater exited with an error:\n%1").arg(error));
-    emit cardDatabaseUpdateFinished(false);
+    Dialogs::warning(this, tr("Error"), tr("The card database updater exited with an error:\n%1").arg(error),
+                     [this] { emit cardDatabaseUpdateFinished(false); });
 }
 
 void MainWindow::cardUpdateFinished(int exitCode, QProcess::ExitStatus exitStatus)
@@ -1945,13 +2007,13 @@ void MainWindow::actAddCustomSet()
     QString fullFilePath = dialog.selectedFiles().at(0);
 
     if (!QFile::exists(fullFilePath)) {
-        QMessageBox::warning(this, tr("Load sets/cards"), tr("Selected file cannot be found."));
+        Dialogs::warning(this, tr("Load sets/cards"), tr("Selected file cannot be found."));
         return;
     }
 
     if (QFileInfo(fullFilePath).suffix() != "xml") // fileName = *.xml
     {
-        QMessageBox::warning(this, tr("Load sets/cards"), tr("You can only import XML databases at this time."));
+        Dialogs::warning(this, tr("Load sets/cards"), tr("You can only import XML databases at this time."));
         return;
     }
 
@@ -1978,13 +2040,15 @@ void MainWindow::actAddCustomSet()
     }
 
     if (res) {
-        QMessageBox::information(
+        Dialogs::information(
             this, tr("Load sets/cards"),
-            tr("The new sets/cards have been added successfully.\nCockatrice will now reload the card database."));
-        // Imported files can introduce sets the config has never seen.
-        reloadCardDatabaseAndCheckSets();
+            tr("The new sets/cards have been added successfully.\nCockatrice will now reload the card database."),
+            [this] {
+                // Imported files can introduce sets the config has never seen.
+                reloadCardDatabaseAndCheckSets();
+            });
     } else {
-        QMessageBox::warning(this, tr("Load sets/cards"), tr("Sets/cards failed to import."));
+        Dialogs::warning(this, tr("Load sets/cards"), tr("Sets/cards failed to import."));
     }
 }
 
@@ -2020,7 +2084,5 @@ void MainWindow::actManageSets()
 
 void MainWindow::actEditTokens()
 {
-    DlgEditTokens dlg(this);
-    dlg.exec();
-    CardDatabaseManager::getInstance()->saveCustomTokensToFile();
+    Dialogs::open(new DlgEditTokens(this), {});
 }
