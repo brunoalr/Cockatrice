@@ -518,7 +518,10 @@ void TabSupervisor::resetTabsMenu()
     tabsMenu->addAction(aTabVisualDeckStorage);
     tabsMenu->addAction(aTabVisualDatabaseDisplay);
     tabsMenu->addAction(aTabEdhRec);
+#ifndef Q_OS_WASM
+    // Archidekt admits only http://localhost:3000, so a page cannot read it.
     tabsMenu->addAction(aTabArchidekt);
+#endif
     tabsMenu->addAction(aTabDeckStorage);
     tabsMenu->addAction(aTabReplays);
 }

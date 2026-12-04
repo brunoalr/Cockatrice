@@ -1245,6 +1245,9 @@ jobs:
           bash .ci/web_site.sh --self-test
           bash .ci/card_database.sh --self-test
 
+      - name: "Test the font download script"
+        run: bash .ci/web_fonts.sh --self-test
+
       - name: "Check the WebAssembly kit is the desktop legs' Qt ${{ needs.resolve-qt.outputs.mac }}"
         env:
           QT_DESKTOP: ${{ needs.resolve-qt.outputs.mac }}
@@ -1354,6 +1357,13 @@ jobs:
           WASM_SMOKE_CARDS: missing
         run: .ci/wasm_smoke.sh build/cockatrice cockatrice.html
 
+      # The steps below read the two variables: the site gets this one small font, and the start-up checks wait for it
+      - name: "Download a small font for the site"
+        run: |
+          .ci/web_fonts.sh "$RUNNER_TEMP/fonts" NotoSansThai-Regular.ttf
+          echo "WEB_SITE_FONTS=$RUNNER_TEMP/fonts" >>"$GITHUB_ENV"
+          echo "WASM_SMOKE_FONT=NotoSansThai-Regular.ttf" >>"$GITHUB_ENV"
+
       - name: "Assemble a site from the build and the tests' card database"
         run: .ci/web_site.sh build/cockatrice tests/carddatabase/data "$RUNNER_TEMP/site"
 
@@ -1362,6 +1372,14 @@ jobs:
           CHROME_FLAGS: --no-sandbox
           WASM_SMOKE_ISOLATION_HEADERS: 0
           WASM_SMOKE_CARDS: 5
+        run: .ci/wasm_smoke.sh "$RUNNER_TEMP/site"
+
+      - name: "Keep the player's data across reloads of the site"
+        env:
+          CHROME_FLAGS: --no-sandbox
+          WASM_SMOKE_CARDS: 5
+          # Reloads and opens more tabs, so the server sends the isolation headers and loads are not counted
+          WASM_SMOKE_PERSIST: 1
         run: .ci/wasm_smoke.sh "$RUNNER_TEMP/site"
 
       - name: "Upload artifact"
