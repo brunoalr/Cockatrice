@@ -1240,6 +1240,11 @@ jobs:
           bash .ci/blocking_calls.sh --self-test
           bash .ci/blocking_calls.sh --check
 
+      - name: "Test the site and card database scripts"
+        run: |
+          bash .ci/web_site.sh --self-test
+          bash .ci/card_database.sh --self-test
+
       - name: "Check the WebAssembly kit is the desktop legs' Qt ${{ needs.resolve-qt.outputs.mac }}"
         env:
           QT_DESKTOP: ${{ needs.resolve-qt.outputs.mac }}
@@ -1345,7 +1350,19 @@ jobs:
         env:
           # The runner image forbids the unprivileged user namespaces that Chrome's sandbox needs
           CHROME_FLAGS: --no-sandbox
+          # No card database sits beside this page: the client must say so and still start
+          WASM_SMOKE_CARDS: missing
         run: .ci/wasm_smoke.sh build/cockatrice cockatrice.html
+
+      - name: "Assemble a site from the build and the tests' card database"
+        run: .ci/web_site.sh build/cockatrice tests/carddatabase/data "$RUNNER_TEMP/site"
+
+      - name: "Start the client from the site as a static host serves it"
+        env:
+          CHROME_FLAGS: --no-sandbox
+          WASM_SMOKE_ISOLATION_HEADERS: 0
+          WASM_SMOKE_CARDS: 5
+        run: .ci/wasm_smoke.sh "$RUNNER_TEMP/site"
 
       - name: "Upload artifact"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1357,6 +1374,7 @@ jobs:
             build/cockatrice/cockatrice.wasm
             build/cockatrice/qtloader.js
             build/cockatrice/qtlogo.svg
+            build/cockatrice/QT.txt
           if-no-files-found: error
 
   prune-caches:
