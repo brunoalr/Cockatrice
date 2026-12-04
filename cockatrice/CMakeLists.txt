@@ -74,7 +74,6 @@ set(cockatrice_SOURCES
     src/interface/widgets/dialogs/dlg_sync_onboarding.cpp
     src/interface/widgets/dialogs/dlg_tip_of_the_day.cpp
     src/interface/widgets/dialogs/dlg_turn_order.cpp
-    src/interface/widgets/dialogs/dlg_update.cpp
     src/interface/widgets/dialogs/dlg_view_log.cpp
     src/interface/widgets/dialogs/dlg_whats_new.cpp
     src/interface/widgets/dialogs/dlg_whats_new.h
@@ -280,7 +279,6 @@ set(cockatrice_SOURCES
     src/interface/widgets/playmat/playmat_collection_dialog.h
     src/interface/widgets/playmat/playmat_preview_widget.cpp
     src/interface/widgets/playmat/playmat_settings_dialog.cpp
-    src/interface/widgets/quick_settings/client_update_quick_settings_widget.cpp
     src/interface/widgets/quick_settings/settings_button_widget.cpp
     src/interface/widgets/quick_settings/settings_popup_widget.cpp
     src/interface/widgets/replay/replay_event_index.cpp
@@ -321,7 +319,6 @@ set(cockatrice_SOURCES
     src/interface/widgets/settings_page/sound_settings_page.cpp
     src/interface/widgets/settings_page/storage_settings_page.cpp
     src/interface/widgets/settings_page/user_interface_settings_page.cpp
-    src/interface/widgets/update/client_update_widget.cpp
     src/interface/widgets/utility/custom_line_edit.cpp
     src/interface/widgets/utility/epoch_format.h
     src/interface/widgets/utility/get_text_with_max.cpp
@@ -371,9 +368,7 @@ set(cockatrice_SOURCES
     src/interface/widgets/visual_deck_storage/visual_deck_storage_tag_filter_widget.cpp
     src/interface/widgets/visual_deck_storage/visual_deck_storage_widget.cpp
     src/interface/window_main.cpp
-    src/installer_close_server.cpp
     src/main.cpp
-    src/single_instance_manager.cpp
     src/interface/widgets/tabs/abstract_tab_deck_editor.cpp
     src/interface/widgets/tabs/api/archidekt/tab_archidekt.cpp
     src/interface/widgets/tabs/api/archidekt/api_response/archidekt_deck_listing_api_response.cpp
@@ -480,8 +475,6 @@ set(cockatrice_SOURCES
     src/interface/widgets/tabs/api/edhrec/display/commander/edhrec_commander_api_response_budget_navigation_widget.h
     src/interface/widgets/utility/compact_push_button.cpp
     src/interface/widgets/utility/compact_push_button.h
-    src/installer_close_server.h
-    src/single_instance_manager.h
     src/client/url_scheme_event_filter.h
     src/interface/intents/intent_connect_to_server.cpp
     src/interface/intents/intent_connect_to_server.h
@@ -505,6 +498,21 @@ set(cockatrice_SOURCES
     src/interface/widgets/server/user/user_info_popup.cpp
     src/interface/widgets/server/user/user_info_popup.h
 )
+
+if(NOT EMSCRIPTEN)
+  # A browser tab cannot update itself, and has no second instance or installer to talk to.
+  list(
+    APPEND
+    cockatrice_SOURCES
+    src/installer_close_server.cpp
+    src/installer_close_server.h
+    src/interface/widgets/dialogs/dlg_update.cpp
+    src/interface/widgets/quick_settings/client_update_quick_settings_widget.cpp
+    src/interface/widgets/update/client_update_widget.cpp
+    src/single_instance_manager.cpp
+    src/single_instance_manager.h
+  )
+endif()
 
 add_subdirectory(sounds)
 add_subdirectory(themes)
