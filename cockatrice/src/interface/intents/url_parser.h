@@ -7,12 +7,14 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QUrlQuery>
 #include <qtmetamacros.h>
 
 class Intent;
 class MainWindow;
 struct ContextJoinGame;
+struct ContextOpenDeck;
 
 /**
  * @brief One queued intent chain with the session-migration bookkeeping for it.
@@ -61,8 +63,15 @@ signals:
     void urlChainFinished(bool connected);
 
 private:
-    Intent *createJoinGameIntent(const QUrlQuery &query, PendingIntentChain &chain);
-    Intent *createOpenDeckIntent(const QUrlQuery &query, PendingIntentChain &chain);
+    void parseFirstLink();
+    void queueChain(const PendingIntentChain &chain, const Intent *firstIntent);
+    void finishLink();
+    void skipLink(const QString &title, const QString &message);
+    void askToJoinGame(const QUrlQuery &query);
+    Intent *createJoinGameIntent(const ContextJoinGame &context, PendingIntentChain &chain);
+    void askToOpenDeck(const QUrlQuery &query);
+    void confirmOpenDeckServer(const ContextOpenDeck &context);
+    Intent *createOpenDeckIntent(const ContextOpenDeck &context, PendingIntentChain &chain);
     QString generateJoinGameMessage(const ContextJoinGame &context, const QString &gameDescription);
     [[nodiscard]] bool isConnectedTo(const QString &hostname, const QString &port) const;
     void startNextChain();
@@ -73,6 +82,8 @@ private:
     void setState(State next);
 
     MainWindow *mainWindow;
+    // A link waits here until the one before it is parsed and answered, so their questions come one at a time.
+    QStringList pendingLinks;
     QList<PendingIntentChain> pendingChains;
     State state = State::Idle;
     // Disconnects the destroyed-signal backstop once a chain ends, so an old

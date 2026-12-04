@@ -109,7 +109,7 @@ private:
     void resetForCheck();
     void setStatus(const QString &text);
     void setDownloading(bool downloading);
-    void warnInstallerIsWaiting();
+    static void warnInstallerIsWaiting(QWidget *parent);
     void markNotesShown();
     /** Explains what the selected channel offers, below the channel selector. */
     void updateChannelInfo();

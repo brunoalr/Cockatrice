@@ -509,7 +509,7 @@ void ClientUpdateWidget::setStatus(const QString &text)
     statusLabel->setVisible(!text.isEmpty());
 }
 
-void ClientUpdateWidget::warnInstallerIsWaiting()
+void ClientUpdateWidget::warnInstallerIsWaiting(QWidget *parent)
 {
     // Modeless on purpose: the installer asks the application to close exactly once (see
     // CloseMatchingApps in NSIS.template.in) and only polls afterwards, while Qt drops spontaneous
@@ -521,7 +521,7 @@ void ClientUpdateWidget::warnInstallerIsWaiting()
                                             "minute for Cockatrice to close. Cockatrice is still busy, so "
                                             "save your work and close it before then. Otherwise the "
                                             "installer gives up and the update is cancelled."),
-                                         QMessageBox::Ok, window());
+                                         QMessageBox::Ok, parent);
     notification->setWindowModality(Qt::NonModal);
     notification->setAttribute(Qt::WA_DeleteOnClose);
     notification->show();
@@ -604,21 +604,22 @@ void ClientUpdateWidget::downloadSuccessful(const QUrl &filepath)
         // The download is done even if the close that follows is vetoed, so the glyph can say so.
         emit downloadCompleted();
 
-        // Close the main window synchronously so file locks are released before the NSIS installer
+        // Close the main window so file locks are released before the NSIS installer
         // (already launched) starts replacing files. This also flushes settings and shuts down the
         // tabs, but only when the close is actually accepted: MainWindow may veto it for a running
         // card DB update, an open game, or an unsaved deck, and closeForUpdate() also reports a
-        // close already in progress (reached from a nested event loop while a shutdown prompt is
-        // up). Only quit when the shutdown really ran - otherwise keep running so the user can
-        // resolve the blocker, and warn them that the installer only waits about a minute
+        // close already in progress. Only quit once the shutdown really ran - otherwise keep running so
+        // the user can resolve the blocker, and warn them that the installer only waits about a minute
         // before it gives up and cancels the update.
         QWidget *host = hostingWindow();
         if (auto *window = qobject_cast<MainWindow *>(host)) {
-            if (window->closeForUpdate()) {
-                QTimer::singleShot(0, qApp, [] { QCoreApplication::exit(0); });
-            } else {
-                warnInstallerIsWaiting();
-            }
+            window->closeForUpdate([window](bool closed) {
+                if (closed) {
+                    QTimer::singleShot(0, qApp, [] { QCoreApplication::exit(0); });
+                } else {
+                    warnInstallerIsWaiting(window);
+                }
+            });
         } else {
             // Not a MainWindow, so no faithful close can be requested - but the parent still gets
             // its close() call, which is what the code before this change did and lets it flush
