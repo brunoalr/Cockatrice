@@ -29,11 +29,25 @@ start_seconds=${START_SECONDS:-120}
 settle_seconds=${SETTLE_SECONDS:-15}
 started='ui\.show\(\) finished'
 fatal='Aborted\(|Uncaught|is not supported on Qt for WebAssembly'
+not_isolated='is not supported for now'
+case ${WASM_SMOKE_CARDS:-} in
+  '') expected= ;;
+  missing) expected='Card database download failed' ;;
+  *[!0-9]*)
+    echo "WASM_SMOKE_CARDS is the number of cards the page must load from cards.xml, or missing; not '$WASM_SMOKE_CARDS'" >&2
+    exit 3
+    ;;
+  *) expected="cards\\.xml.* Cards = $WASM_SMOKE_CARDS Sets" ;;
+esac
+serve_flag=
+if [[ ${WASM_SMOKE_ISOLATION_HEADERS:-1} == 0 ]]; then
+  serve_flag=--no-isolation-headers
+fi
 
 work=$(mktemp -d)
 log="$work/chrome.log"
 : >"$log"
-python3 "$(dirname "$0")/wasm_serve.py" "$port" "$dir" &
+python3 "$(dirname "$0")/wasm_serve.py" "$port" "$dir" ${serve_flag:+"$serve_flag"} >"$work/server.log" &
 server=$!
 for ((attempt = 0; attempt < 20; attempt++)); do
   if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
@@ -53,14 +67,24 @@ for ((second = 0; second <= start_seconds + settle_seconds; second++)); do
     result="the page aborted"
     break
   fi
+  if grep -aqF "$not_isolated" "$log"; then
+    result="the page is not cross-origin isolated"
+    # a reload loop would show up as more page loads
+    sleep "$settle_seconds"
+    break
+  fi
   if ! kill -0 "$browser" 2>/dev/null; then
     result="the browser exited"
     break
   fi
   if [[ -z $started_at ]] && grep -aqE "$started" "$log"; then
     started_at=$second
+    if [[ -n $expected ]]; then
+      result="started, but no line matched '$expected'"
+    fi
   fi
-  if [[ -n $started_at ]] && ((second - started_at >= settle_seconds)); then
+  if [[ -n $started_at ]] && ((second - started_at >= settle_seconds)) &&
+    { [[ -z $expected ]] || grep -aqE "$expected" "$log"; }; then
     result=started
     break
   fi
@@ -86,6 +110,14 @@ fi
 kill "$browser" "$server" 2>/dev/null
 wait "$browser" "$server" 2>/dev/null
 grep -a 'CONSOLE' "$log" | sed -E 's/^\[[^]]*\] //; s/", source: .*//' | cut -c1-400
+if [[ -n $serve_flag ]]; then
+  loads=$(grep -cF "GET /$page HTTP" "$work/server.log")
+  echo "page loads: $loads"
+  # the isolation worker reloads the page once
+  if ((loads > 2)); then
+    result="the page loaded $loads times"
+  fi
+fi
 if [[ $result != started ]]; then
   echo "--- last lines of the browser log"
   tail -n 40 "$log" | cut -c1-300
