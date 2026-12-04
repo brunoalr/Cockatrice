@@ -56,6 +56,8 @@ private:
 
     QAction *aOpenLocalDeck, *aRenameLocal, *aUpload, *aNewLocalFolder, *aDeleteLocalDeck;
     QAction *aOpenDecksFolder;
+    QAction *aImportDeck;
+    QAction *aExportDeck;
     QAction *aOpenRemoteDeck, *aDownload, *aShareDecks, *aPublishDeck, *aNewFolder, *aDeleteRemoteDeck;
     QAction *aSyncNow;
     QAction *aSyncReset;
@@ -113,6 +115,7 @@ private slots:
     void actDeleteLocalDeck();
 
     void actOpenDecksFolder();
+    void actExportLocalDeck();
 
     void actRemoteDoubleClick(const QModelIndex &curRight);
     void actOpenRemoteDeck();
