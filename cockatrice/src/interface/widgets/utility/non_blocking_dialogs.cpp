@@ -22,8 +22,10 @@
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QScreen>
+#include <QToolButton>
 
 namespace Dialogs
 {
@@ -58,10 +60,62 @@ private:
     QDialog *dialog;
 };
 
+// The browser activates a window before its widgets are visible, and Qt then gives the focus to the widget after
+// the one the dialog chose. A QInputDialog chooses only as it is shown, so the choice is read at the activation.
+class FocusAtActivation : public QObject
+{
+public:
+    explicit FocusAtActivation(QDialog *dialog) : chosen(dialog->focusWidget())
+    {
+        dialog->installEventFilter(this);
+    }
+
+    QPointer<QWidget> chosen;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowActivate) {
+            chosen = static_cast<QWidget *>(watched)->focusWidget();
+        }
+        return false;
+    }
+};
+
+constexpr auto OPENER_PROPERTY = "nonBlockingDialogsOpener";
+
+QWidget *openerOf(const QWidget *popup)
+{
+    if (popup->parentWidget()) {
+        return popup->parentWidget()->window();
+    }
+    const auto opener = popup->property(OPENER_PROPERTY).value<QPointer<QWidget>>();
+    return opener ? opener->window() : nullptr;
+}
+
+// Qt closes a popup as a dialog shows, and a browser keeps a dialog above the window it belongs to only:
+// one of the closed popup sinks under the window raised next. It still goes with the widget that asked.
+bool moveOutOfPopup(QDialog *dialog)
+{
+    const QWidget *asker = dialog->parentWidget();
+    QWidget *owner = asker ? asker->window() : nullptr;
+    if (!owner || owner->windowType() != Qt::Popup) {
+        return false;
+    }
+    while (owner && owner->windowType() == Qt::Popup) {
+        owner = openerOf(owner);
+    }
+    dialog->setParent(owner, dialog->windowFlags());
+    // At once, not later: an answer already queued must not reach the widget that is gone.
+    QObject::connect(asker, &QObject::destroyed, dialog, [dialog] { delete dialog; }); // NOSONAR
+    return true;
+}
+
 // finished() is emitted from inside the dialog's own close handling: a callback that destroys the parent
 // there frees the dialog under Qt, and a QMessageBox has not recorded its escape button yet.
 void show(QDialog *dialog, std::function<void(int result)> thenFinished)
 {
+    const bool movedOutOfPopup = moveOutOfPopup(dialog);
     // Qt would delete the dialog before the queued callback; exec() holds this attribute back the same way.
     dialog->setAttribute(Qt::WA_DeleteOnClose, false);
     auto *hidden = new FinishWhenHidden(dialog);
@@ -95,12 +149,20 @@ void show(QDialog *dialog, std::function<void(int result)> thenFinished)
     // A file dialog must be that sheet: macOS defers an application-modal native one to an exec() that never comes.
     const bool isFileDialog = qobject_cast<QFileDialog *>(dialog) != nullptr;
     dialog->setWindowModality(isFileDialog ? Qt::WindowModal : Qt::ApplicationModal);
-    // The browser activates the window before its widgets are visible, and Qt then gives the focus to the
-    // widget after the one the dialog chose.
-    const QPointer<QWidget> chosen = dialog->focusWidget();
+    FocusAtActivation focus(dialog);
     dialog->show();
-    if (chosen) {
-        chosen->setFocus();
+    if (focus.chosen) {
+        focus.chosen->setFocus();
+    }
+    if (movedOutOfPopup) {
+        // The browser activates the window it raises as the popup closes: until a click, keys reach no dialog.
+        QMetaObject::invokeMethod(
+            dialog,
+            [dialog] {
+                dialog->activateWindow();
+                dialog->raise();
+            },
+            Qt::QueuedConnection);
     }
 }
 
@@ -134,6 +196,40 @@ QInputDialog *inputDialog(QWidget *parent, const QString &title, const QString &
     dialog->setLabelText(label);
     return dialog;
 }
+
+void popUpUnder(QAbstractButton *button, QMenu *menu)
+{
+    // The press that closes the menu on its button would otherwise reach the button and open it again.
+    menu->setNoReplayFor(button);
+    const QSize size = menu->sizeHint();
+    const QRect area = button->screen()->availableGeometry();
+    const bool fitsBelow =
+        button->mapToGlobal(QPoint(0, button->height())).y() + size.height() <= area.y() + area.height();
+    const int x = button->isRightToLeft() ? button->width() - size.width() : 0;
+    menu->popup(button->mapToGlobal(QPoint(x, fitsBelow ? button->height() : -size.height())));
+}
+
+// Taking the press keeps the button from showing the menu itself.
+class ToolButtonMenuPopper : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonDblClick) {
+            return false;
+        }
+        auto *button = qobject_cast<QToolButton *>(watched);
+        if (!button || !button->isEnabled() || button->popupMode() != QToolButton::InstantPopup || !button->menu() ||
+            static_cast<QMouseEvent *>(event)->button() != Qt::LeftButton) {
+            return false;
+        }
+        popUpUnder(button, button->menu());
+        return true;
+    }
+};
 } // namespace
 
 void information(QWidget *parent, const QString &title, const QString &text, std::function<void()> thenClosed)
@@ -238,6 +334,10 @@ void getColor(const QColor &initial,
               QColorDialog::ColorDialogOptions options)
 {
     auto *dialog = new QColorDialog(parent);
+#ifdef Q_OS_WASM
+    // A page cannot read the screen: the picked colour would be meaningless.
+    options |= QColorDialog::NoEyeDropperButton;
+#endif
     dialog->setOptions(options);
     if (!title.isEmpty()) {
         dialog->setWindowTitle(title);
@@ -257,16 +357,17 @@ void open(QMessageBox *box, std::function<void(QAbstractButton *clicked)> thenCl
 
 void showMenuOnClick(QAbstractButton *button, QMenu *menu)
 {
-    // The press that closes the menu on its button would otherwise reach the button and open it again.
-    menu->setNoReplayFor(button);
-    QObject::connect(button, &QAbstractButton::clicked, menu, [button, menu] {
-        const QSize size = menu->sizeHint();
-        const QRect area = button->screen()->availableGeometry();
-        const bool fitsBelow =
-            button->mapToGlobal(QPoint(0, button->height())).y() + size.height() <= area.y() + area.height();
-        const int x = button->isRightToLeft() ? button->width() - size.width() : 0;
-        menu->popup(button->mapToGlobal(QPoint(x, fitsBelow ? button->height() : -size.height())));
-    });
+    QObject::connect(button, &QAbstractButton::clicked, menu, [button, menu] { popUpUnder(button, menu); });
+}
+
+void popUpToolButtonMenus(QObject *scope)
+{
+    scope->installEventFilter(new ToolButtonMenuPopper(scope));
+}
+
+void rememberOpener(QWidget *popup, QWidget *opener)
+{
+    popup->setProperty(OPENER_PROPERTY, QVariant::fromValue(QPointer<QWidget>(opener)));
 }
 
 void detail::openThen(QDialog *dialog, std::function<void(int result)> thenFinished)
