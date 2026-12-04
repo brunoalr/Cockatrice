@@ -7,8 +7,11 @@
 
 #include <algorithm>
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/monotonic_clock.h>
 #include <limits>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
