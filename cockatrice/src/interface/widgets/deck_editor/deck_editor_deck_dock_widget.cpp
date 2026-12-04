@@ -9,6 +9,7 @@
 #include "../tabs/abstract_tab_deck_editor.h"
 #include "../tabs/api/commander_spellbook/commander_bracket_widget.h"
 #include "../utility/custom_line_edit.h"
+#include "../utility/non_blocking_dialogs.h"
 #include "../visual_deck_storage/deck_preview/deck_preview_deck_tags_display_widget.h"
 #include "deck_list_history_manager_widget.h"
 #include "deck_list_model.h"
@@ -45,6 +46,7 @@
 #include <QMessageBox>
 #include <QModelIndex>
 #include <QPair>
+#include <QPersistentModelIndex>
 #include <QPoint>
 #include <QPushButton>
 #include <QSet>
@@ -70,6 +72,7 @@
 #include <libcockatrice/settings/deck_editor_settings.h>
 #include <libcockatrice/utility/macros.h>
 #include <libcockatrice/utility/string_limits.h>
+#include <memory>
 #include <qnamespace.h>
 #include <utility>
 
@@ -518,10 +521,13 @@ void DeckEditorDeckDockWidget::openPlaymatSettings()
 {
     PlaymatInfo current = deckStateManager->getMetadata().playmat;
 
-    PlaymatSettingsDialog dialog(current.card, current.params, this);
-    if (dialog.exec() == QDialog::Accepted) {
-        CardRef newCard = dialog.card();
-        PlaymatParams newParams = dialog.params();
+    auto *dialog = new PlaymatSettingsDialog(current.card, current.params, this);
+    Dialogs::open(dialog, [this, dialog](int result) {
+        if (result != QDialog::Accepted) {
+            return;
+        }
+        CardRef newCard = dialog->card();
+        PlaymatParams newParams = dialog->params();
 
         if (newCard.isEmpty()) {
             deckStateManager->setPlaymat(PlaymatInfo{});
@@ -530,7 +536,7 @@ void DeckEditorDeckDockWidget::openPlaymatSettings()
         }
 
         updatePlaymatLabel();
-    }
+    });
 }
 
 void DeckEditorDeckDockWidget::updatePlaymatLabel()
@@ -825,7 +831,8 @@ void DeckEditorDeckDockWidget::decklistCustomMenu(QPoint point)
 {
     const QModelIndex sourceIndex = proxy->mapToSource(deckView->indexAt(point));
 
-    QMenu menu;
+    auto menu = std::make_unique<QMenu>();
+    menu->setAttribute(Qt::WA_DeleteOnClose);
 
     const bool isCustomZoneRow = sourceIndex.isValid() && sourceIndex.data(DeckRoles::IsCustomZoneRole).toBool();
     const bool isBoardZoneRow = sourceIndex.isValid() && !isCustomZoneRow && !sourceIndex.parent().isValid();
@@ -852,44 +859,48 @@ void DeckEditorDeckDockWidget::decklistCustomMenu(QPoint point)
             const QModelIndex clickedIndex = sourceIndex.siblingAtColumn(DeckListModelColumns::CARD_AMOUNT);
             const QModelIndexList moveIndices =
                 selectedIndices.contains(clickedIndex) ? selectedIndices : QModelIndexList{sourceIndex};
-            addMoveToZoneMenu(&menu, moveIndices, currentBoardName);
-            menu.addSeparator();
+            addMoveToZoneMenu(menu.get(), moveIndices, currentBoardName);
+            menu->addSeparator();
         }
     } else if (isCustomZoneRow) {
         const QString zoneName =
             sourceIndex.siblingAtColumn(DeckListModelColumns::CARD_NAME).data(Qt::EditRole).toString();
 
-        QAction *renameAction = menu.addAction(tr("&Rename zone..."));
+        const QAction *renameAction = menu->addAction(tr("&Rename zone..."));
         connect(renameAction, &QAction::triggered, this, [this, zoneName] {
             // The unchanged name must not validate as a duplicate.
-            const QString newName =
-                DeckZoneDialog::promptForRename(this, zoneName, [this, zoneName](const QString &candidate) {
+            DeckZoneDialog::promptForRename(
+                this, zoneName,
+                [this, zoneName](const QString &candidate) {
                     return candidate == zoneName ? QString() : deckStateManager->validateNewZoneName(candidate);
+                },
+                [this, zoneName](const QString &newName) {
+                    if (!newName.isEmpty() && newName != zoneName) {
+                        deckStateManager->renameCustomZone(zoneName, newName);
+                    }
                 });
-            if (!newName.isEmpty() && newName != zoneName) {
-                deckStateManager->renameCustomZone(zoneName, newName);
-            }
         });
 
-        QMenu *boardMenu = menu.addMenu(tr("Change &board"));
+        QMenu *boardMenu = menu->addMenu(tr("Change &board"));
         addChangeBoardMenu(boardMenu, zoneName);
 
-        QAction *deleteAction = menu.addAction(tr("&Delete zone"));
+        QAction *deleteAction = menu->addAction(tr("&Delete zone"));
         const bool zoneHasCards = getModel()->hasChildren(sourceIndex);
         deleteAction->setEnabled(!zoneHasCards);
         if (zoneHasCards) {
             deleteAction->setToolTip(tr("Move or remove all cards first."));
-            menu.setToolTipsVisible(true);
+            menu->setToolTipsVisible(true);
         }
         connect(deleteAction, &QAction::triggered, this, [this, zoneName] {
-            const auto result =
-                QMessageBox::warning(this, tr("Delete zone"), tr("Delete the zone \"%1\"?").arg(zoneName),
-                                     QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-            if (result == QMessageBox::Yes) {
-                deckStateManager->removeCustomZone(zoneName);
-            }
+            Dialogs::ask(this, QMessageBox::Warning, tr("Delete zone"), tr("Delete the zone \"%1\"?").arg(zoneName),
+                         QMessageBox::Yes | QMessageBox::No, QMessageBox::No,
+                         [this, zoneName](QMessageBox::StandardButton answer) {
+                             if (answer == QMessageBox::Yes) {
+                                 deckStateManager->removeCustomZone(zoneName);
+                             }
+                         });
         });
-        menu.addSeparator();
+        menu->addSeparator();
     } else if (isBoardZoneRow) {
         const QString boardName =
             sourceIndex.siblingAtColumn(DeckListModelColumns::CARD_NAME).data(Qt::EditRole).toString();
@@ -897,18 +908,24 @@ void DeckEditorDeckDockWidget::decklistCustomMenu(QPoint point)
         const bool canHostCustomZones =
             boardName == DECK_ZONE_MAIN || boardName == DECK_ZONE_SIDE || boardName == DECK_ZONE_MAYBEBOARD;
         if (canHostCustomZones) {
-            addNewZoneAction(&menu, boardName);
-            menu.addSeparator();
+            addNewZoneAction(menu.get(), boardName);
+            menu->addSeparator();
         }
     } else if (!sourceIndex.isValid()) {
-        addNewZoneAction(&menu);
-        menu.addSeparator();
+        addNewZoneAction(menu.get());
+        menu->addSeparator();
     }
 
-    QAction *selectPrinting = menu.addAction(tr("Select Printing"));
-    connect(selectPrinting, &QAction::triggered, deckEditor, &AbstractTabDeckEditor::showPrintingSelector);
+    // The menu stays up while the deck may change: show the card it was opened on before the selector.
+    const QAction *selectPrinting = menu->addAction(tr("Select Printing"));
+    connect(selectPrinting, &QAction::triggered, this, [this, card = isCardRow ? getCurrentCard() : ExactCard()] {
+        if (card) {
+            emit selectedCardChanged(card);
+        }
+        deckEditor->showPrintingSelector();
+    });
 
-    menu.exec(deckView->mapToGlobal(point));
+    menu.release()->popup(deckView->mapToGlobal(point));
 }
 
 /** @brief What identifies a card row once the model tree around it may be rebuilt. */
@@ -966,14 +983,16 @@ void DeckEditorDeckDockWidget::addMoveToZoneMenu(QMenu *menu,
                                                  const QModelIndexList &sourceCardIndices,
                                                  const QString &currentBoardName)
 {
-    const auto addMoveAction = [this, sourceCardIndices](QMenu *targetMenu, const QString &targetZoneName,
-                                                         const QString &label) {
+    const QList<QPersistentModelIndex> cards(sourceCardIndices.cbegin(), sourceCardIndices.cend());
+
+    const auto addMoveAction = [this, sourceCardIndices, cards](QMenu *targetMenu, const QString &targetZoneName,
+                                                                const QString &label) {
         QAction *action = targetMenu->addAction(label);
         const bool enabled = deckStateManager->canMoveCardsToZone(sourceCardIndices, targetZoneName);
         action->setEnabled(enabled);
         if (enabled) {
-            connect(action, &QAction::triggered, this, [this, sourceCardIndices, targetZoneName] {
-                deckStateManager->moveCardsToZone(sourceCardIndices, targetZoneName);
+            connect(action, &QAction::triggered, this, [this, cards, targetZoneName] {
+                deckStateManager->moveCardsToZone(QModelIndexList(cards.cbegin(), cards.cend()), targetZoneName);
             });
         }
     };
@@ -1002,33 +1021,31 @@ void DeckEditorDeckDockWidget::addMoveToZoneMenu(QMenu *menu,
 
     moveMenu->addSeparator();
 
+    // Read the cards' identities now: creating the zone rebuilds the model tree,
+    // which frees what the indexes point to.
+    const QList<CardIdentity> identities = cardIdentitiesOf(sourceCardIndices);
+
     QAction *newZoneAction = moveMenu->addAction(tr("Create new zone and move &here..."));
-    connect(newZoneAction, &QAction::triggered, this, [this, sourceCardIndices, currentBoardName] {
-        // Resolve every card's identity before creating the zone:
-        // createNewCustomZone rebuilds the model tree, so the captured indexes'
-        // internal pointers are freed by the time they would be used.
-        const QList<CardIdentity> identities = cardIdentitiesOf(sourceCardIndices);
+    connect(newZoneAction, &QAction::triggered, this, [this, identities, currentBoardName] {
         if (identities.isEmpty()) {
             return;
         }
 
-        const QString zoneName = createNewCustomZone(currentBoardName);
-        if (zoneName.isEmpty()) {
-            return;
-        }
+        DeckZoneDialog::promptToCreateZone(
+            this, deckStateManager, currentBoardName, [this, identities](const QString &zoneName) {
+                // Re-find the cards: the old indexes are no longer safe since rows were
+                // rebuilt. Mirror DeckStateManager::decrementCard's re-find pattern.
+                QModelIndexList refreshed;
+                for (const CardIdentity &identity : identities) {
+                    const QModelIndex index =
+                        getModel()->findCard(identity.cardName, identity.currentZoneName, identity.printing);
+                    if (index.isValid()) {
+                        refreshed.append(index);
+                    }
+                }
 
-        // Re-find the cards: the old indexes are no longer safe since rows were
-        // rebuilt. Mirror DeckStateManager::decrementCard's re-find pattern.
-        QModelIndexList refreshed;
-        for (const CardIdentity &identity : identities) {
-            const QModelIndex index =
-                getModel()->findCard(identity.cardName, identity.currentZoneName, identity.printing);
-            if (index.isValid()) {
-                refreshed.append(index);
-            }
-        }
-
-        deckStateManager->moveCardsToZone(refreshed, zoneName);
+                deckStateManager->moveCardsToZone(refreshed, zoneName);
+            });
     });
 }
 
@@ -1063,20 +1080,7 @@ void DeckEditorDeckDockWidget::addNewZoneAction(QMenu *menu, const QString &init
 {
     QAction *newZoneAction = menu->addAction(tr("Create &new zone..."));
     connect(newZoneAction, &QAction::triggered, this,
-            [this, initialBoardName] { createNewCustomZone(initialBoardName); });
-}
-
-QString DeckEditorDeckDockWidget::createNewCustomZone(const QString &initialBoardName)
-{
-    QString boardName;
-    const QString zoneName =
-        DeckZoneDialog::promptForNewZone(this, initialBoardName, &boardName, [this](const QString &candidate) {
-            return deckStateManager->validateNewZoneName(candidate);
-        });
-    if (!zoneName.isEmpty()) {
-        deckStateManager->createCustomZone(boardName, zoneName);
-    }
-    return zoneName;
+            [this, initialBoardName] { DeckZoneDialog::promptToCreateZone(this, deckStateManager, initialBoardName); });
 }
 
 void DeckEditorDeckDockWidget::refreshShortcuts()

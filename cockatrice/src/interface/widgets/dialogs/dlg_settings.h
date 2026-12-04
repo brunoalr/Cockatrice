@@ -6,24 +6,22 @@
 #ifndef DLG_SETTINGS_H
 #define DLG_SETTINGS_H
 
+#include "settings_close_check.h"
 #include "settings_view.h"
 
 #include <QDialog>
-#include <QLoggingCategory>
 #include <qtmetamacros.h>
 
 class QPushButton;
 class AbstractSettingsPage;
 class FeatureIntroService;
 
-inline Q_LOGGING_CATEGORY(DlgSettingsLog, "dlg_settings");
-
 /**
  * @brief Main application settings dialog hosting the shared SettingsView
  *
- * Thin QDialog frame around SettingsView: only the window title, the OK button
- * and the close validation live here. All pages, navigation and search are
- * owned by SettingsView. The dialog fills ~90% of the main window so dense
+ * Thin QDialog frame around SettingsView: only the window title and the OK
+ * button live here, and SettingsCloseCheck validates a close. All pages,
+ * navigation and search are owned by SettingsView. The dialog fills ~90% of the main window so dense
  * pages stay visible without losing the modal adjust-and-return flow.
  */
 class DlgSettings : public QDialog
@@ -68,6 +66,7 @@ private:
     QPushButton *okButton;                        ///< Button to close the dialog
     FeatureIntroService *featureIntros = nullptr; ///< Set by the owner that can show What's New
     bool badgesAttached = false;                  ///< Badges are created once per dialog
+    SettingsCloseCheck closeCheck{this};
 
     /**
      * @brief Creates the "New" badges the catalog places on its settings groups.
@@ -80,9 +79,6 @@ private:
     void attachFeatureIntroBadges();
     void openWhatsNew();
     void retranslateUi();
-
-protected:
-    void closeEvent(QCloseEvent *event) override;
 };
 
 #endif // DLG_SETTINGS_H

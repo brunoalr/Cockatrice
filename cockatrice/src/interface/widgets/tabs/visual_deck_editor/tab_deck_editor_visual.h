@@ -172,15 +172,9 @@ public slots:
 
     /**
      * @brief Save the deck under a new name.
-     * @return true if successful, false otherwise.
+     * @param then Told whether the save succeeded.
      */
-    bool actSaveDeckAs() override;
-
-    /**
-     * @brief Prompts for and creates a new custom deck zone.
-     * @return The name of the created zone, or an empty string if creation was cancelled.
-     */
-    QString createNewZone();
+    void actSaveDeckAs(std::function<void(bool saved)> then = {}) override;
 
 private:
     /**

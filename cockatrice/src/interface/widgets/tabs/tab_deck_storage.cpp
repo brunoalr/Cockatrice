@@ -15,6 +15,7 @@
 #include "../dialogs/dlg_sync_onboarding.h"
 #include "../interface/widgets/server/remote/remote_decklist_tree_widget.h"
 #include "../interface/widgets/utility/get_text_with_max.h"
+#include "../interface/widgets/utility/non_blocking_dialogs.h"
 #include "abstract_client.h"
 #include "libcockatrice/protocol/pb/commands.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_user.pb.h"
@@ -39,8 +40,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QModelIndex>
 #include <QModelIndexList>
+#include <QPersistentModelIndex>
 #include <QPixmap>
 #include <QSharedPointer>
 #include <QSize>
@@ -54,6 +57,7 @@
 #include <QWidget>
 #include <QtGlobal>
 #include <algorithm>
+#include <functional>
 #include <libcockatrice/card/database/card_database_manager.h>
 #include <libcockatrice/deck_list/deck_file_format.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -426,32 +430,44 @@ void TabDeckStorage::actOpenLocalDeck()
 
 void TabDeckStorage::actRenameLocal()
 {
-    QModelIndexList curLefts = localDirView->selectionModel()->selectedRows();
-    for (const auto &curLeft : curLefts) {
-        const QFileInfo info = localDirModel->fileInfo(curLeft);
+    QList<QFileInfo> files;
+    for (const auto &curLeft : localDirView->selectionModel()->selectedRows()) {
+        files.append(localDirModel->fileInfo(curLeft));
+    }
+    // A folder goes after what it holds: renamed first, it would move the files still waiting for their turn.
+    std::ranges::stable_sort(files, std::ranges::greater{},
+                             [](const QFileInfo &file) { return file.absoluteFilePath().count(QLatin1Char('/')); });
+    renameLocalFiles(files);
+}
 
-        const QString oldName = info.baseName();
-        const QString title = info.isDir() ? tr("Rename local folder") : tr("Rename local file");
+void TabDeckStorage::renameLocalFiles(QList<QFileInfo> files)
+{
+    if (files.isEmpty()) {
+        return;
+    }
+    const QFileInfo info = files.takeFirst();
 
-        bool ok;
-        QString newName = QInputDialog::getText(this, title, tr("New name:"), QLineEdit::Normal, oldName, &ok);
-        if (!ok) { // terminate all remaining selections if user cancels
-            return;
-        }
+    const QString oldName = info.baseName();
+    const QString title = info.isDir() ? tr("Rename local folder") : tr("Rename local file");
+
+    // Cancelling reports nothing, which ends the remaining selections too.
+    Dialogs::getText(this, title, tr("New name:"), oldName, [this, files, info, oldName](const QString &newName) {
         if (newName.isEmpty() || oldName == newName) {
-            continue;
+            renameLocalFiles(files);
+            return;
         }
 
         QString newFileName = newName;
         if (!info.suffix().isEmpty()) {
             newFileName += "." + info.suffix();
         }
-        const QString newFilePath = QFileInfo(info.dir(), newFileName).filePath();
-
-        if (!QFile::rename(info.filePath(), newFilePath)) {
-            QMessageBox::critical(this, tr("Error"), tr("Rename failed"));
+        if (const QString newFilePath = QFileInfo(info.dir(), newFileName).filePath();
+            !QFile::rename(info.filePath(), newFilePath)) {
+            Dialogs::critical(this, tr("Error"), tr("Rename failed"), [this, files] { renameLocalFiles(files); });
+            return;
         }
-    }
+        renameLocalFiles(files);
+    });
 }
 
 void TabDeckStorage::actUpload()
@@ -467,20 +483,28 @@ void TabDeckStorage::actUpload()
         return;
     }
 
+    QStringList filePaths;
     for (const auto &curLeft : curLefts) {
-        if (localDirModel->isDir(curLeft)) {
-            continue;
+        if (!localDirModel->isDir(curLeft)) {
+            filePaths.append(localDirModel->filePath(curLeft));
         }
-
-        QString filePath = localDirModel->filePath(curLeft);
-        uploadDeck(filePath, targetPath);
     }
+    uploadDecks(filePaths, targetPath);
 }
 
-void TabDeckStorage::uploadDeck(const QString &filePath, const QString &targetPath)
+void TabDeckStorage::uploadDecks(QStringList filePaths, const QString &targetPath)
+{
+    if (filePaths.isEmpty()) {
+        return;
+    }
+    const QString filePath = filePaths.takeFirst();
+    uploadDeck(filePath, targetPath, [this, filePaths, targetPath] { uploadDecks(filePaths, targetPath); });
+}
+
+void TabDeckStorage::uploadDeck(const QString &filePath, const QString &targetPath, std::function<void()> thenNext)
 {
     if (!isSupportedDeckFile(filePath)) {
-        QMessageBox::critical(this, tr("Error"), tr("Invalid deck file"));
+        Dialogs::critical(this, tr("Error"), tr("Invalid deck file"), thenNext);
         return;
     }
 
@@ -489,31 +513,40 @@ void TabDeckStorage::uploadDeck(const QString &filePath, const QString &targetPa
 
     std::optional<LoadedDeck> deckOpt = DeckLoader::loadFromFile(filePath, DeckFileFormat::Cockatrice, true);
     if (!deckOpt) {
-        QMessageBox::critical(this, tr("Error"), tr("Invalid deck file"));
+        Dialogs::critical(this, tr("Error"), tr("Invalid deck file"), thenNext);
         return;
     }
 
     DeckList deck = deckOpt.value().deckList;
 
-    if (deck.getName().isEmpty()) {
-        bool ok;
-        QString deckName =
-            getTextWithMax(this, tr("Enter deck name"), tr("This decklist does not have a name.\nPlease enter a name:"),
-                           QLineEdit::Normal, deckFileInfo.completeBaseName(), &ok);
-        if (!ok) {
+    if (!deck.getName().isEmpty()) {
+        deck.setName(deck.getName().left(MAX_NAME_LENGTH));
+        sendDeck(deck, targetPath, thenNext);
+        return;
+    }
+
+    auto *prompt = newTextDialogWithMax(this, tr("Enter deck name"),
+                                        tr("This decklist does not have a name.\nPlease enter a name:"),
+                                        QLineEdit::Normal, deckFileInfo.completeBaseName());
+    Dialogs::open(prompt, [this, prompt, deck, targetPath, thenNext](int result) mutable {
+        if (result != QDialog::Accepted) {
+            thenNext();
             return;
         }
+        QString deckName = prompt->textValue();
         if (deckName.isEmpty()) {
             deckName = tr("Unnamed deck");
         }
         deck.setName(deckName);
-    } else {
-        deck.setName(deck.getName().left(MAX_NAME_LENGTH));
-    }
+        sendDeck(deck, targetPath, thenNext);
+    });
+}
 
+void TabDeckStorage::sendDeck(const DeckList &deck, const QString &targetPath, const std::function<void()> &thenNext)
+{
     QString deckString = deck.writeToString_Native();
     if (deckString.length() > MAX_FILE_LENGTH) {
-        QMessageBox::critical(this, tr("Error"), tr("Invalid deck file"));
+        Dialogs::critical(this, tr("Error"), tr("Invalid deck file"), thenNext);
         return;
     }
 
@@ -526,13 +559,15 @@ void TabDeckStorage::uploadDeck(const QString &filePath, const QString &targetPa
     PendingCommand *pend = client->prepareSessionCommand(cmd);
     connect(pend, &PendingCommand::finished, this, &TabDeckStorage::uploadFinished);
     client->sendCommand(pend);
+    // From the event loop: calling it here nests one stack frame per deck of a large upload.
+    QMetaObject::invokeMethod(this, thenNext, Qt::QueuedConnection);
 }
 
 void TabDeckStorage::uploadFinished(const Response &r, const CommandContainer &commandContainer)
 {
     if (r.response_code() != Response::RespOk) {
         qCritical() << "failed to upload deck:" << r.response_code();
-        QMessageBox::critical(this, tr("Error"), tr("Failed to upload deck to server"));
+        Dialogs::critical(this, tr("Error"), tr("Failed to upload deck to server"));
         return;
     }
 
@@ -553,34 +588,36 @@ void TabDeckStorage::actNewLocalFolder()
         dirIndex = curLeft;
     }
 
-    bool ok;
-    QString folderName =
-        QInputDialog::getText(this, tr("New folder"), tr("Name of new folder:"), QLineEdit::Normal, "", &ok);
-    if (!ok || folderName.isEmpty()) {
-        return;
-    }
-
-    localDirModel->mkdir(dirIndex, folderName);
+    Dialogs::getText(this, tr("New folder"), tr("Name of new folder:"), "",
+                     [this, parentFolder = QPersistentModelIndex(dirIndex)](const QString &folderName) {
+                         if (!folderName.isEmpty()) {
+                             localDirModel->mkdir(parentFolder, folderName);
+                         }
+                     });
 }
 
 void TabDeckStorage::actDeleteLocalDeck()
 {
-    const QModelIndexList curLefts = localDirView->selectionModel()->selectedRows();
-
-    if (curLefts.isEmpty()) {
+    QStringList filePaths;
+    for (const auto &curLeft : localDirView->selectionModel()->selectedRows()) {
+        filePaths.append(localDirModel->filePath(curLeft));
+    }
+    if (filePaths.isEmpty()) {
         return;
     }
 
-    if (QMessageBox::warning(this, tr("Delete local file"), tr("Are you sure you want to delete the selected files?"),
-                             QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-        return;
-    }
-
-    for (const auto &curLeft : curLefts) {
-        if (curLeft.isValid()) {
-            localDirModel->remove(curLeft);
-        }
-    }
+    Dialogs::ask(this, QMessageBox::Warning, tr("Delete local file"),
+                 tr("Are you sure you want to delete the selected files?"), QMessageBox::Yes | QMessageBox::No,
+                 QMessageBox::NoButton, [this, filePaths](QMessageBox::StandardButton answer) {
+                     if (answer != QMessageBox::Yes) {
+                         return;
+                     }
+                     for (const QString &filePath : filePaths) {
+                         if (const QModelIndex file = localDirModel->index(filePath); file.isValid()) {
+                             localDirModel->remove(file);
+                         }
+                     }
+                 });
 }
 
 void TabDeckStorage::actOpenDecksFolder()
@@ -603,57 +640,71 @@ void TabDeckStorage::actResetSyncDirection()
     if (!profile.isValid()) {
         return;
     }
-    const QString deckPath = SettingsCache::instance().paths().getDeckPath();
-    DeckSyncSidecar sidecar(DeckSyncSidecar::pathForDeckPath(deckPath, profile.key()));
+    const QString sidecarPath =
+        DeckSyncSidecar::pathForDeckPath(SettingsCache::instance().paths().getDeckPath(), profile.key());
+    DeckSyncSidecar sidecar(sidecarPath);
     if (!sidecar.load()) {
-        QMessageBox::warning(this, tr("Deck sync"), tr("Could not read the sync state for this server."));
+        Dialogs::warning(this, tr("Deck sync"), tr("Could not read the sync state for this server."));
         return;
     }
     if (sidecar.mode == DeckSyncSidecar::MODE_LINKED) {
-        QMessageBox::information(this, tr("Deck sync"), tr("This server already syncs decks both ways."));
+        Dialogs::information(this, tr("Deck sync"), tr("This server already syncs decks both ways."));
         return;
     }
-    if (!QtUtils::confirm(this, tr("Deck sync"),
-                          tr("Switch this server back to two-way deck sync? The next sync merges the local and "
-                             "server decks."))) {
-        return;
-    }
-    sidecar.mode = DeckSyncSidecar::MODE_LINKED;
-    if (!sidecar.save()) {
-        QMessageBox::warning(this, tr("Deck sync"), tr("Could not save the sync direction."));
-        return;
-    }
-    QMessageBox::information(this, tr("Deck sync"),
-                             tr("Deck sync is set to two-way. Run Sync now to merge the decks."));
+    Dialogs::confirm(this, tr("Deck sync"),
+                     tr("Switch this server back to two-way deck sync? The next sync merges the local and "
+                        "server decks."),
+                     [this, sidecarPath](bool confirmed) {
+                         if (!confirmed) {
+                             return;
+                         }
+                         DeckSyncSidecar current(sidecarPath);
+                         if (!current.load()) {
+                             Dialogs::warning(this, tr("Deck sync"),
+                                              tr("Could not read the sync state for this server."));
+                             return;
+                         }
+                         current.mode = DeckSyncSidecar::MODE_LINKED;
+                         if (!current.save()) {
+                             Dialogs::warning(this, tr("Deck sync"), tr("Could not save the sync direction."));
+                             return;
+                         }
+                         Dialogs::information(this, tr("Deck sync"),
+                                              tr("Deck sync is set to two-way. Run Sync now to merge the decks."));
+                     });
 }
 
 void TabDeckStorage::onFirstSyncDetected(int localCount, int serverCount)
 {
-    DlgSyncOnboarding dialog(localCount, serverCount, this);
-    if (dialog.exec() == QDialog::Accepted) {
-        syncManager->continueFirstSync(dialog.selectedMode());
-    } else {
-        syncManager->cancelFirstSync();
-    }
+    auto *dialog = new DlgSyncOnboarding(localCount, serverCount, this);
+    Dialogs::open(dialog, [this, dialog](int result) {
+        if (result == QDialog::Accepted) {
+            syncManager->continueFirstSync(dialog->selectedMode());
+        } else {
+            syncManager->cancelFirstSync();
+        }
+    });
 }
 
 void TabDeckStorage::onConflictRequest(const DeckSyncConflict &conflict)
 {
-    DlgSyncConflict dialog(conflict, this);
-    if (dialog.exec() != QDialog::Accepted) {
-        DeckSyncResolution skip;
-        skip.action = DeckSyncResolutionAction::SkipConflict;
-        syncManager->resolveConflict(skip);
-        return;
-    }
-    const DeckSyncResolution resolution = dialog.resolution();
-    if (resolution.rememberAlways && (resolution.action == DeckSyncResolutionAction::KeepMine ||
-                                      resolution.action == DeckSyncResolutionAction::KeepServer)) {
-        SettingsCache::instance().deckSync().setConflictDefault(resolution.action == DeckSyncResolutionAction::KeepMine
-                                                                    ? DeckSyncConflictKeepMine
-                                                                    : DeckSyncConflictKeepServer);
-    }
-    syncManager->resolveConflict(resolution);
+    auto *dialog = new DlgSyncConflict(conflict, this);
+    Dialogs::open(dialog, [this, dialog](int result) {
+        if (result != QDialog::Accepted) {
+            DeckSyncResolution skip;
+            skip.action = DeckSyncResolutionAction::SkipConflict;
+            syncManager->resolveConflict(skip);
+            return;
+        }
+        const DeckSyncResolution resolution = dialog->resolution();
+        if (resolution.rememberAlways && (resolution.action == DeckSyncResolutionAction::KeepMine ||
+                                          resolution.action == DeckSyncResolutionAction::KeepServer)) {
+            SettingsCache::instance().deckSync().setConflictDefault(
+                resolution.action == DeckSyncResolutionAction::KeepMine ? DeckSyncConflictKeepMine
+                                                                        : DeckSyncConflictKeepServer);
+        }
+        syncManager->resolveConflict(resolution);
+    });
 }
 
 void TabDeckStorage::onSyncStatusMessage(const QString &message)
@@ -733,7 +784,7 @@ void TabDeckStorage::actDeckHistory()
         }
     }
     if (files.size() != 1) {
-        QMessageBox::information(this, tr("Version history"), tr("Select a single server deck to view its history."));
+        Dialogs::information(this, tr("Version history"), tr("Select a single server deck to view its history."));
         return;
     }
 
@@ -752,7 +803,7 @@ void TabDeckStorage::onHistoryRestoreRequested(int deckId, const QString &conten
     }
     const QString deckString = deck.writeToString_Native();
     if (deckString.length() > MAX_FILE_LENGTH) {
-        QMessageBox::critical(this, tr("Error"), tr("Restored deck is too large"));
+        Dialogs::critical(this, tr("Error"), tr("Restored deck is too large"));
         return;
     }
 
@@ -769,7 +820,7 @@ void TabDeckStorage::onHistoryRestoreRequested(int deckId, const QString &conten
 void TabDeckStorage::onHistoryRestoreFinished(const Response &response, const CommandContainer & /*commandContainer*/)
 {
     if (response.response_code() != Response::RespOk) {
-        QMessageBox::critical(this, tr("Error"), tr("Failed to restore deck version"));
+        Dialogs::critical(this, tr("Error"), tr("Failed to restore deck version"));
         return;
     }
     onSyncStatusMessage(tr("Version restored."));
@@ -885,11 +936,17 @@ void TabDeckStorage::actNewFolder()
         return;
     }
 
-    QString folderName = getTextWithMax(this, tr("New folder"), tr("Name of new folder:"), max_length);
-    if (folderName.isEmpty()) {
-        return;
-    }
+    auto *prompt =
+        newTextDialogWithMax(this, tr("New folder"), tr("Name of new folder:"), QLineEdit::Normal, {}, max_length);
+    Dialogs::open(prompt, [this, prompt, targetPath](int result) {
+        if (result == QDialog::Accepted && !prompt->textValue().isEmpty()) {
+            createRemoteFolder(targetPath, prompt->textValue());
+        }
+    });
+}
 
+void TabDeckStorage::createRemoteFolder(const QString &targetPath, const QString &folderName)
+{
     // '/' isn't a valid filename character on *nix so we're choosing to replace it with a different arbitrary
     // character.
     std::string folder = folderName.toStdString();
@@ -917,50 +974,57 @@ void TabDeckStorage::newFolderFinished(const Response &response, const CommandCo
 
 void TabDeckStorage::actDeleteRemoteDeck()
 {
-    auto curRights = serverDirView->getCurrentSelection();
-
-    if (curRights.isEmpty()) {
+    // The question names these: a server reply may clear or refresh the selection before it is answered.
+    QStringList folderPaths;
+    QList<int> deckIds;
+    for (const auto *curRight : serverDirView->getCurrentSelection()) {
+        if (const auto *dir = dynamic_cast<const RemoteDeckList_TreeModel::DirectoryNode *>(curRight)) {
+            folderPaths.append(dir->getPath());
+        } else if (const auto *deckNode = dynamic_cast<const RemoteDeckList_TreeModel::FileNode *>(curRight)) {
+            deckIds.append(deckNode->getId());
+        }
+    }
+    if (folderPaths.isEmpty() && deckIds.isEmpty()) {
         return;
     }
 
-    if (QMessageBox::warning(this, tr("Delete remote decks"), tr("Are you sure you want to delete the selected decks?"),
-                             QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-        return;
-    }
-
-    for (const auto &curRight : curRights) {
-        deleteRemoteDeck(curRight);
-    }
+    Dialogs::ask(this, QMessageBox::Warning, tr("Delete remote decks"),
+                 tr("Are you sure you want to delete the selected decks?"), QMessageBox::Yes | QMessageBox::No,
+                 QMessageBox::NoButton, [this, folderPaths, deckIds](QMessageBox::StandardButton answer) {
+                     if (answer != QMessageBox::Yes) {
+                         return;
+                     }
+                     for (const QString &folderPath : folderPaths) {
+                         deleteRemoteFolder(folderPath);
+                     }
+                     for (int deckId : deckIds) {
+                         deleteRemoteDeck(deckId);
+                     }
+                 });
 }
 
-void TabDeckStorage::deleteRemoteDeck(const RemoteDeckList_TreeModel::Node *curRight)
+void TabDeckStorage::deleteRemoteFolder(const QString &targetPath)
 {
-    if (!curRight) {
+    if (targetPath.isEmpty()) {
         return;
     }
-
-    PendingCommand *pend;
-    if (const auto *dir = dynamic_cast<const RemoteDeckList_TreeModel::DirectoryNode *>(curRight)) {
-        QString targetPath = dir->getPath();
-        if (targetPath.isEmpty()) {
-            return;
-        }
-        if (targetPath.length() > MAX_NAME_LENGTH) {
-            qCritical() << "target path to delete is too long" << targetPath;
-            return;
-        }
-        Command_DeckDelDir cmd;
-        cmd.set_path(targetPath.toStdString());
-        pend = client->prepareSessionCommand(cmd);
-        connect(pend, &PendingCommand::finished, this, &TabDeckStorage::deleteFolderFinished);
-    } else {
-        const auto *deckNode = dynamic_cast<const RemoteDeckList_TreeModel::FileNode *>(curRight);
-        Command_DeckDel cmd;
-        cmd.set_deck_id(deckNode->getId());
-        pend = client->prepareSessionCommand(cmd);
-        connect(pend, &PendingCommand::finished, this, &TabDeckStorage::deleteDeckFinished);
+    if (targetPath.length() > MAX_NAME_LENGTH) {
+        qCritical() << "target path to delete is too long" << targetPath;
+        return;
     }
+    Command_DeckDelDir cmd;
+    cmd.set_path(targetPath.toStdString());
+    PendingCommand *pend = AbstractClient::prepareSessionCommand(cmd);
+    connect(pend, &PendingCommand::finished, this, &TabDeckStorage::deleteFolderFinished);
+    client->sendCommand(pend);
+}
 
+void TabDeckStorage::deleteRemoteDeck(int deckId)
+{
+    Command_DeckDel cmd;
+    cmd.set_deck_id(deckId);
+    PendingCommand *pend = AbstractClient::prepareSessionCommand(cmd);
+    connect(pend, &PendingCommand::finished, this, &TabDeckStorage::deleteDeckFinished);
     client->sendCommand(pend);
 }
 
@@ -1140,9 +1204,11 @@ void TabDeckStorage::shareFromTreeFinished(const Response &response, const Comma
 
 void TabDeckStorage::showShareNotice(const QString &message, bool warning)
 {
-    QMessageBox box(warning ? QMessageBox::Warning : QMessageBox::Information, tr("Share link"), message,
-                    QMessageBox::Ok, this);
-    box.exec();
+    if (warning) {
+        Dialogs::warning(this, tr("Share link"), message);
+    } else {
+        Dialogs::information(this, tr("Share link"), message);
+    }
 }
 
 void TabDeckStorage::onShareFromTreeTimeout()
@@ -1210,7 +1276,7 @@ void TabDeckStorage::setVisibilityFinished(const Response &r, const CommandConta
         visibilityRefreshTimer->setInterval(VISIBILITY_REFRESH_DELAY);
         visibilityRefreshTimer->start();
     } else {
-        QMessageBox::critical(this, tr("Error"), message);
+        Dialogs::critical(this, tr("Error"), message);
     }
 }
 
@@ -1218,9 +1284,8 @@ void TabDeckStorage::onVisibilityRefreshTimeout()
 {
     visibilityRefreshStarted = false;
     if (!visibilityFailures.isEmpty()) {
-        QMessageBox::critical(
-            this, tr("Error"),
-            tr("Failed to change the visibility of %n selected deck(s).", "", visibilityFailures.size()));
+        Dialogs::critical(this, tr("Error"),
+                          tr("Failed to change the visibility of %n selected deck(s).", "", visibilityFailures.size()));
         visibilityFailures.clear();
     }
     serverDirView->refreshTree();
