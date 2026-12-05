@@ -27,6 +27,8 @@ QPixmap rotateSidewaysLayoutArt(const QPixmap &art, const ExactCard &card);
  * their saved pan and zoom, so a taller popup cannot expose the card frame.
  */
 QPixmap cropCardArt(const QPixmap &art, const ExactCard &card);
+
+QPixmap fitCardPicture(const QPixmap &picture, const QSize &area, qreal devicePixelRatio, bool roundedCorners);
 } // namespace CardArtUtils
 
 #endif // CARD_ART_UTILS_H

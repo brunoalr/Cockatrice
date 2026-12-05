@@ -2,6 +2,8 @@
 
 #include "libcockatrice/card/card_info.h"
 
+#include <QPainter>
+#include <QPainterPath>
 #include <QRect>
 #include <QSize>
 #include <QTransform>
@@ -38,5 +40,32 @@ QPixmap cropCardArt(const QPixmap &art, const ExactCard &card)
     const int bottomMargin = size.height() * 0.45;
     const QRect crop(marginX, topMargin, size.width() - 2 * marginX, size.height() - topMargin - bottomMargin);
     return source.copy(crop.intersected(source.rect()));
+}
+
+QPixmap fitCardPicture(const QPixmap &picture, const QSize &area, qreal devicePixelRatio, bool roundedCorners)
+{
+    if (picture.isNull()) {
+        return {};
+    }
+
+    const QSize size = picture.deviceIndependentSize().toSize().scaled(area, Qt::KeepAspectRatio);
+    const QRectF target(QPointF(0, 0), QSizeF(size));
+    const qreal radius = roundedCorners ? 0.05 * static_cast<qreal>(size.width()) : 0.0;
+
+    QPixmap fitted(size * devicePixelRatio);
+    fitted.setDevicePixelRatio(devicePixelRatio);
+    fitted.fill(Qt::transparent);
+
+    QPainter painter(&fitted);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    QPainterPath shape;
+    shape.addRoundedRect(target, radius, radius);
+    painter.setClipPath(shape);
+    // Source rect is in device pixels, target in logical ones: drawPixmap scales
+    // between them without the device pixel ratio being applied twice.
+    painter.drawPixmap(target, picture, QRectF(picture.rect()));
+    painter.end();
+    return fitted;
 }
 } // namespace CardArtUtils

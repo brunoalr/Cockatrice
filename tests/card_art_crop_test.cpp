@@ -81,6 +81,36 @@ TEST(CardArtCrop, EmptyAndSmallImagesStayWithinTheirBounds)
     EXPECT_EQ(small.toImage(), CardArtUtils::cropCardArt(small, makeCard(true)).toImage());
     EXPECT_EQ(small.toImage(), CardArtUtils::cropCardArt(small, makeCard(false)).toImage());
 }
+
+QPixmap greenCard()
+{
+    QPixmap card(500, 1000);
+    card.fill(Qt::green);
+    return card;
+}
+
+TEST(CardArtFit, PictureFitsTheAreaAtTheDevicePixelRatio)
+{
+    const QPixmap fitted = CardArtUtils::fitCardPicture(greenCard(), QSize(100, 400), 2.0, false);
+    EXPECT_EQ(2.0, fitted.devicePixelRatio());
+    EXPECT_EQ(QSize(200, 400), fitted.size());
+    const QImage pixels = fitted.toImage();
+    EXPECT_EQ(QColor(Qt::green), pixels.pixelColor(0, 0));
+    EXPECT_EQ(QColor(Qt::green), pixels.pixelColor(100, 200));
+}
+
+TEST(CardArtFit, RoundedCornersAreTransparent)
+{
+    const QImage pixels = CardArtUtils::fitCardPicture(greenCard(), QSize(100, 400), 1.0, true).toImage();
+    EXPECT_EQ(0, pixels.pixelColor(0, 0).alpha());
+    EXPECT_EQ(0, pixels.pixelColor(99, 199).alpha());
+    EXPECT_EQ(QColor(Qt::green), pixels.pixelColor(50, 100));
+}
+
+TEST(CardArtFit, NoPictureGivesNoPicture)
+{
+    EXPECT_TRUE(CardArtUtils::fitCardPicture({}, QSize(100, 400), 1.0, true).isNull());
+}
 } // namespace
 
 int main(int argc, char **argv)
