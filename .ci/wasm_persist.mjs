@@ -454,6 +454,13 @@ const checks = {
     await plant(second, 'settings/sound.ini', '[sound]\nenabled=true\n')
     await second.started(await second.reload())
     await second.evaluate(`${screen}.querySelectorAll('button.hidden-visually-read-by-screen-reader').forEach(b => b.click())`)
+    const home = control('[role=tab]', 'Home')
+    await until('no Home tab', () => second.evaluate(`${home}?.getBoundingClientRect().height > 0`), 10000)
+    const tab = await second.evaluate(`(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(${home}.getBoundingClientRect())`)
+    // a browser plays no sound for a page that nobody has clicked
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await second.send('Input.dispatchMouseEvent', { type, ...tab, button: 'left', clickCount: 1 })
+    }
     const settings = `${screen}.querySelector('.qt-window-a11y-container [role=menuitem][title="Settings..."]')`
     await until('no Settings menu entry', () => second.evaluate(`!!${settings}`), 10000)
     await second.evaluate(`${settings}.click()`)
@@ -462,6 +469,7 @@ const checks = {
     await second.evaluate(`${test}.click()`)
     await until(`the sound test did not load ${testSound} from the site`, () => second.evaluate(
       `globalThis.cockatriceSound?.readyState > 0 && new URL(cockatriceSound.src).pathname.endsWith(${JSON.stringify('/' + testSound)})`), 10000)
+    await until('the sound test loaded its sound and did not play it', () => second.evaluate('cockatriceSound.currentTime > 0'), 10000)
   },
 }
 
