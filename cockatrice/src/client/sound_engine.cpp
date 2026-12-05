@@ -18,7 +18,7 @@
 #define DEFAULT_THEME_NAME "Default"
 #define TEST_SOUND_FILENAME "player_join"
 
-SoundEngine::SoundEngine(QObject *parent) : QObject(parent), audioOutput(nullptr), player(nullptr)
+SoundEngine::SoundEngine(QObject *parent) : QObject(parent)
 {
     ensureThemeDirectoryExists();
     connect(&SettingsCache::instance().sound(), &SoundSettings::soundThemeChanged, this,
