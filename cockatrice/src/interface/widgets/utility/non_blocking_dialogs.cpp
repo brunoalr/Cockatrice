@@ -154,6 +154,11 @@ void show(QDialog *dialog, std::function<void(int result)> thenFinished)
     if (focus.chosen) {
         focus.chosen->setFocus();
     }
+#ifdef Q_OS_WASM
+    // Qt (6.11, 6.12) activates a window as it is created, before it is modal: an open modal dialog takes the
+    // activation and is raised over this one, which then blocks it and takes the input from underneath.
+    dialog->activateWindow();
+#endif
     if (movedOutOfPopup) {
         // The browser activates the window it raises as the popup closes: until a click, keys reach no dialog.
         QMetaObject::invokeMethod(
