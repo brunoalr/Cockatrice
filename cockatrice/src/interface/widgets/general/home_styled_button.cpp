@@ -8,7 +8,10 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
+#include <QPixmap>
 #include <QPointF>
+#include <QRect>
+#include <QRectF>
 #include <QSize>
 #include <QSizePolicy>
 #include <QStyle>
@@ -108,19 +111,37 @@ void HomeStyledButton::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     style()->drawControl(QStyle::CE_PushButton, &opt, &painter, this);
 
-    // Draw white text with a black outline
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::TextAntialiasing);
+    const qreal pixelRatio = devicePixelRatioF();
+    const std::tuple key(text(), font(), size(), pixelRatio);
+    if (labelKey != key) {
+        labelKey = key;
 
-    QFontMetrics fm(font());
-    QSize textSize = fm.size(Qt::TextSingleLine, text());
-    QPointF center((width() - textSize.width()) / 2.0, (height() + textSize.height() / 2.0) / 2.0);
+        QFontMetrics fm(font());
+        QSize textSize = fm.size(Qt::TextSingleLine, text());
+        QPointF center((width() - textSize.width()) / 2.0, (height() + textSize.height() / 2.0) / 2.0);
 
-    QPainterPath path;
-    path.addText(center, font(), text());
-    path.setFillRule(Qt::WindingFill);
+        QPainterPath path;
+        path.addText(center, font(), text());
+        path.setFillRule(Qt::WindingFill);
 
-    QPen pen(Qt::black, 4.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    painter.strokePath(path, pen);
-    painter.fillPath(path, Qt::white);
+        QPen pen(Qt::black, 4.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        const qreal outline = pen.widthF() / 2 + 1;
+        const QRectF inked = path.boundingRect().adjusted(-outline, -outline, outline, outline) & QRectF(rect());
+        const QRect pixels = QRectF(inked.topLeft() * pixelRatio, inked.size() * pixelRatio).toAlignedRect();
+        labelPosition = QPointF(pixels.topLeft()) / pixelRatio;
+        label = QPixmap(pixels.size());
+        if (!label.isNull()) {
+            label.setDevicePixelRatio(pixelRatio);
+            label.fill(Qt::transparent);
+            QPainter labelPainter(&label);
+            labelPainter.translate(-labelPosition);
+
+            // Draw white text with a black outline
+            labelPainter.setRenderHint(QPainter::Antialiasing);
+            labelPainter.setRenderHint(QPainter::TextAntialiasing);
+            labelPainter.strokePath(path, pen);
+            labelPainter.fillPath(path, Qt::white);
+        }
+    }
+    painter.drawPixmap(labelPosition, label);
 }

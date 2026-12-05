@@ -12,9 +12,11 @@
 #include <QColor>
 #include <QPair>
 #include <QPixmap>
+#include <QSize>
 #include <QWidget>
 #include <libcockatrice/network/client/abstract/abstract_client.h>
 #include <qtmetamacros.h>
+#include <tuple>
 
 class QLabel;
 class CardInfoPictureArtCropWidget;
@@ -48,6 +50,8 @@ private:
     QTimer *cardChangeTimer;
     TabSupervisor *tabSupervisor;
     QPixmap background;
+    QPixmap backdrop;
+    std::tuple<qint64, QSize, qreal, bool> backdropKey;
     CardInfoPictureArtCropWidget *backgroundSourceCard = nullptr;
     DeckList backgroundSourceDeck;
     QLabel *logoLabel = nullptr;

@@ -1039,6 +1039,26 @@ if(WITH_CLIENT)
   )
   cockatrice_add_test(
     NAME
+    home_styled_button_test
+    SOURCES
+    ${CLIENT_SRC}/interface/widgets/general/home_styled_button.cpp
+    ${CLIENT_SRC}/interface/pixel_map_generator.cpp
+    ${CLIENT_SRC}/interface/theme_config.cpp
+    ${CLIENT_SRC}/interface/theme_icon.cpp
+    ${CLIENT_SRC}/interface/theme_icon_badge.cpp
+    ${CLIENT_SRC}/interface/theme_icon_fill.cpp
+    ${CLIENT_SRC}/interface/theme_icon_ink.cpp
+    ${CLIENT_SRC}/interface/theme_icon_sticker.cpp
+    ${CLIENT_SRC}/interface/theme_manager.cpp
+    ${SETTINGS_SOURCES}
+    home_styled_button_test.cpp
+    LIBS
+    ${SETTINGS_LIBS}
+    INCLUDE_DIRS
+    ${SETTINGS_INCLUDE_DIRS}
+  )
+  cockatrice_add_test(
+    NAME
     game_dialogs_test
     SOURCES
     ${CLIENT_SRC}/game_graphics/board/abstract_counter.cpp
