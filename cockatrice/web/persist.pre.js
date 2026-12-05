@@ -30,6 +30,9 @@ if (!ENVIRONMENT_IS_PTHREAD) {
 
   // a live region announces only changes made after it is in the page, so the line exists from the start
   const line = document.createElement('p');
+  const close = document.createElement('button');
+  const dismissed = new Set();
+  let hiding = 0;
   let failing = false;
   let mayDelete = false;
   let asked = false;
@@ -37,11 +40,21 @@ if (!ENVIRONMENT_IS_PTHREAD) {
   let queued = null;
 
   const say = text => {
-    if (line.textContent === text)
+    const shown = dismissed.has(text) ? '' : text;
+    if (line.textContent === shown)
       return;
-    line.textContent = text;
-    if (text)
-      console.warn(text);
+    line.textContent = shown;
+    close.hidden = !shown;
+    clearTimeout(hiding);
+    if (shown === mayBeDeleted)
+      hiding = setTimeout(dismiss, 20000);
+    if (shown)
+      console.warn(shown);
+  };
+
+  const dismiss = () => {
+    dismissed.add(line.textContent);
+    say('');
   };
 
   const show = () => {
@@ -65,6 +78,9 @@ if (!ENVIRONMENT_IS_PTHREAD) {
         // a connection the browser closed fails every later write: open a new one next time
         IDBFS.dbs[mount]?.close();
         delete IDBFS.dbs[mount];
+      } else {
+        // a later failure is a new one: it shows again
+        dismissed.delete(writeFailed);
       }
       show();
       if (error)
@@ -142,14 +158,26 @@ if (!ENVIRONMENT_IS_PTHREAD) {
 
   const start = () => {
     line.setAttribute('role', 'status');
-    line.style.cssText = 'margin: 0 8px; font: 13px/1.6 sans-serif';
+    line.style.cssText = 'flex: 1; margin: 0 8px; font: 13px/1.6 sans-serif';
+    close.type = 'button';
+    close.textContent = '\u00d7';
+    close.title = 'Dismiss';
+    close.setAttribute('aria-label', 'Dismiss this message');
+    close.hidden = true;
+    close.style.cssText = 'padding: 0 8px; border: 0; background: none; color: inherit; font: 16px/1.5 sans-serif; cursor: pointer';
+    // a click on the button must not take the keyboard from the client
+    close.addEventListener('mousedown', event => event.preventDefault());
+    close.addEventListener('click', dismiss);
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display: flex; align-items: flex-start';
+    bar.append(line, close);
     const app = Module.qtContainerElements?.[0];
     if (app) {
       Object.assign(document.body.style, { display: 'flex', flexDirection: 'column' });
       Object.assign(app.style, { flex: '1', minHeight: '0' });
-      app.after(line);
+      app.after(bar);
     } else {
-      document.body.append(line);
+      document.body.append(bar);
     }
 
     FS.mkdir(mount);
