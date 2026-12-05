@@ -288,6 +288,18 @@ const checks = {
     await page.evaluate('window.deckFlush')
     // headless Chrome refuses persistent storage to a site nobody has used
     await until('no line says how to keep a deck', async () => mayDelete(await page.evaluate(statusLine)), 5000)
+    const close = "document.querySelector('[role=status] + button:not([hidden])')"
+    await until('no button closes the line', () => page.evaluate(`!!${close}`), 3000)
+    const button = await page.evaluate(`(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(${close}.getBoundingClientRect())`)
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await page.send('Input.dispatchMouseEvent', { type, ...button, button: 'left', clickCount: 1 })
+    }
+    await until('the closed line still shows', async () => !(await page.evaluate(statusLine)), 3000)
+    await page.evaluate('cockatricePersist.flush()')
+    const back = await page.evaluate(statusLine)
+    if (back) {
+      throw new Error(`the closed line came back after a write: ${back}`)
+    }
     const restart = await page.reload()
     const after = (await readStore(page))[deck]?.time
     if (!(after > before)) {
