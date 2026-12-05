@@ -517,6 +517,21 @@ if(NOT EMSCRIPTEN)
     src/single_instance_manager.cpp
     src/single_instance_manager.h
   )
+else()
+  # Qt's player for WebAssembly adds an audio element to the page for each sound and removes none, and its device
+  # list deadlocks the multithreaded kit: the page plays the files itself, and the site serves them.
+  list(REMOVE_ITEM cockatrice_SOURCES src/client/sound_engine.cpp)
+  list(APPEND cockatrice_SOURCES src/client/sound_engine.h src/client/sound_engine_web.cpp)
+  file(
+    GLOB web_sounds
+    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
+    CONFIGURE_DEPENDS sounds/*/*.wav sounds/*/*.mp3 sounds/*/*.ogg
+  )
+  list(JOIN web_sounds ":" web_sounds)
+  set_source_files_properties(
+    src/client/sound_engine_web.cpp PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_WEB_SOUNDS=\"${web_sounds}\""
+                                               SKIP_PRECOMPILE_HEADERS ON
+  )
 endif()
 
 add_subdirectory(sounds)
