@@ -32,6 +32,7 @@ const deckFile = '<?xml version="1.0" encoding="UTF-8"?>\n<cockatrice_deck versi
   '    <deckname>persist smoke</deckname>\n    <comments></comments>\n</cockatrice_deck>\n'
 const servers = 'settings/servers.ini'
 const intros = 'settings/featureIntros.ini'
+const testSound = 'sounds/Default/player_join.wav'
 const playerData = ['settings/', 'decks/', 'replays/', 'filters/', 'themes/', 'customsets/']
 const notPlayerData = path =>
   ['settings/logs/', 'settings/sentry/'].some(dir => path.startsWith(dir)) ||
@@ -441,6 +442,26 @@ const checks = {
       await second.evaluate('cockatricePersist.flush()')
       return /\\decision=pending$/m.test((await readStore(second))[intros]?.text ?? '')
     }, 10000)
+  },
+
+  async k(state) {
+    const first = state.page
+    const second = await newTab(state.url)
+    await until(`the second tab did not say "${refusal}"`,
+                () => second.evaluate(`!!document.body?.innerText.includes(${JSON.stringify(refusal)})`))
+    await closeTab(first)
+    state.page = second
+    await plant(second, 'settings/sound.ini', '[sound]\nenabled=true\n')
+    await second.started(await second.reload())
+    await second.evaluate(`${screen}.querySelectorAll('button.hidden-visually-read-by-screen-reader').forEach(b => b.click())`)
+    const settings = `${screen}.querySelector('.qt-window-a11y-container [role=menuitem][title="Settings..."]')`
+    await until('no Settings menu entry', () => second.evaluate(`!!${settings}`), 10000)
+    await second.evaluate(`${settings}.click()`)
+    const test = control('button', 'Test system sound engine')
+    await until('no button to test the sounds', () => second.evaluate(`!!${test}`), 10000)
+    await second.evaluate(`${test}.click()`)
+    await until(`the sound test did not load ${testSound} from the site`, () => second.evaluate(
+      `globalThis.cockatriceSound?.readyState > 0 && new URL(cockatriceSound.src).pathname.endsWith(${JSON.stringify('/' + testSound)})`), 10000)
   },
 }
 
