@@ -7,8 +7,8 @@
 #include "libcockatrice/card/printing/exact_card.h"
 #include "libcockatrice/settings/cards_display_settings.h"
 
+#include <QPaintDevice>
 #include <QPainter>
-#include <QPainterPath>
 #include <QPixmap>
 #include <QRect>
 #include <QStyleOptionViewItem>
@@ -51,30 +51,15 @@ void CardPictureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
         return;
     }
 
-    if (SettingsCache::instance().cardsDisplay().getAutoRotateSidewaysLayoutCards()) {
-        pixmap = CardArtUtils::rotateSidewaysLayoutArt(pixmap, card);
-    }
-
+    const CardsDisplaySettings &settings = SettingsCache::instance().cardsDisplay();
     // Fit the picture into the cell and center it, like CardInfoPictureWidget does.
-    const QSize pictureSize = pixmap.deviceIndependentSize().toSize().scaled(cardArea.size(), Qt::KeepAspectRatio);
-    const QRect pictureRect(cardArea.center().x() - pictureSize.width() / 2,
-                            cardArea.center().y() - pictureSize.height() / 2, pictureSize.width(),
-                            pictureSize.height());
+    const QPixmap cell =
+        CardArtUtils::cardCellPicture(pixmap, card, cardArea.size(), painter->device()->devicePixelRatioF(),
+                                      settings.getRoundCardCorners(), settings.getAutoRotateSidewaysLayoutCards());
 
-    const qreal radius = SettingsCache::instance().cardsDisplay().getRoundCardCorners()
-                             ? 0.05 * static_cast<qreal>(pictureRect.width())
-                             : 0.0;
-
-    painter->save();
-    painter->setRenderHint(QPainter::Antialiasing);
-    painter->setRenderHint(QPainter::SmoothPixmapTransform);
-    QPainterPath shape;
-    shape.addRoundedRect(pictureRect, radius, radius);
-    painter->setClipPath(shape);
-    // Source rect is in device pixels, target in logical ones: drawPixmap scales
-    // between them without the device pixel ratio being applied twice.
-    painter->drawPixmap(pictureRect, pixmap, QRectF(pixmap.rect()));
-    painter->restore();
+    const QSize pictureSize = cell.deviceIndependentSize().toSize();
+    painter->drawPixmap(cardArea.center().x() - pictureSize.width() / 2,
+                        cardArea.center().y() - pictureSize.height() / 2, cell);
 }
 
 QSize CardPictureDelegate::sizeHint(const QStyleOptionViewItem & /*option*/, const QModelIndex & /*index*/) const
