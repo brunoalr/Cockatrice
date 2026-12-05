@@ -130,7 +130,7 @@ copy_fonts() {
 assemble() {
   local app=$1 database=$2 site=${3%/} previous_url=${4:-}
   local repo web worker hash source=${WEB_SITE_SOURCE_URL:-} relay=${WEB_SITE_RELAY_URL:-} fonts=${WEB_SITE_FONTS:-} previous=
-  local source_edit relay_edit
+  local source_edit relay_edit theme
   repo="$(dirname "$0")/.."
   web="$repo/cockatrice/web"
   worker="$web/coi-serviceworker.js"
@@ -188,6 +188,10 @@ assemble() {
   if [[ -n $fonts ]]; then
     copy_fonts "$fonts" "$staging/fonts"
   fi
+  mkdir "$staging/sounds"
+  for theme in "$repo/cockatrice/sounds"/*/; do
+    cp -R "${theme%/}" "$staging/sounds/"
+  done
   if [[ -n $previous_url ]]; then
     keep_previous "$previous_url" "$staging"
   fi
@@ -215,6 +219,9 @@ self_test() {
   cp "$0" "$script"
   cp "$(dirname "$0")"/../cockatrice/web/{index.html,coi-serviceworker.js,coi-serviceworker.LICENSE,LICENSE.GPL3.txt} "$web/"
   cp "$(dirname "$0")/../LICENSE" "$work/repo/"
+  mkdir -p "$work/repo/cockatrice/sounds/Default"
+  echo "fixture sound" >"$work/repo/cockatrice/sounds/Default/player_join.wav"
+  echo "fixture" >"$work/repo/cockatrice/sounds/CMakeLists.txt"
   local file
   for file in "${app_files[@]}" QT.txt; do
     echo "fixture $file" >"$work/app/$file"
@@ -270,6 +277,10 @@ self_test() {
   done
   if [[ $(versions_of "$work/a") != "$a" ]]; then
     echo "self-test FAILED: the site holds versions '$(versions_of "$work/a")', expected $a"
+    return 1
+  fi
+  if [[ $(cd "$work/a" && find sounds -type f) != sounds/Default/player_join.wav ]]; then
+    echo "self-test FAILED: the site's sounds are $(cd "$work/a" && find sounds -type f)"
     return 1
   fi
   if ! grep -q "src=\"app/$a/cockatrice.js\"" "$work/a/index.html" || grep -q '@HASH@' "$work/a/index.html"; then
