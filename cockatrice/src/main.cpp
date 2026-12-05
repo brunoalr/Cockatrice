@@ -337,7 +337,9 @@ int main(int argc, char *argv[])
 #ifdef Q_OS_WASM
     // No file sits beside the program in a browser: the rules come from the copy in the resources.
     if (QFile rules(QStringLiteral(":/resources/config/qtlogging.ini")); rules.open(QIODevice::ReadOnly)) {
-        QLoggingCategory::setFilterRules(QString::fromUtf8(rules.readAll()));
+        // Qt reads only ';' as a comment and warns about two of the file's '#' lines at every start.
+        static const QRegularExpression hashComment(QStringLiteral("^\\s*#.*$"), QRegularExpression::MultilineOption);
+        QLoggingCategory::setFilterRules(QString::fromUtf8(rules.readAll()).remove(hashComment));
     }
 #endif
 

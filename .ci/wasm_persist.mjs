@@ -42,6 +42,8 @@ const notPlayerData = path =>
 const screen = "document.querySelector('#qt-shadow-container').shadowRoot"
 const statusLine = "[...document.querySelectorAll('[role=status]')].map(e => e.textContent).join(' ')"
 
+const everyLine = []
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const until = async (what, test, ms = seconds * 1000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
@@ -67,6 +69,7 @@ const attach = async target => {
       replies.delete(message.id)
     } else if (message.method === 'Runtime.consoleAPICalled') {
       logged.push(message.params.args.map(arg => String(arg.value)).join(' '))
+      everyLine.push(logged.at(-1))
     }
   }
   socket.onclose = () => {
@@ -488,10 +491,14 @@ const checks = {
                 async () => (await shot()) !== before, 10000)
   },
 
-  async m(state) {
-    const debugLines = state.page.count('\u001b[36mD\u001b[0m]')
+  async m() {
+    const debugLines = everyLine.filter(line => line.includes('\u001b[36mD\u001b[0m]')).length
     if (debugLines > 0) {
       throw new Error(`the client wrote ${debugLines} debug lines to the console: its logging rules are not applied`)
+    }
+    const refused = everyLine.find(line => line.includes('Ignoring malformed logging rule'))
+    if (refused) {
+      throw new Error(`Qt refuses a line of the logging rules: ${refused.trim()}`)
     }
   },
 }
