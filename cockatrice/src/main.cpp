@@ -56,6 +56,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDebug>
+#include <QEvent>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
@@ -210,6 +211,26 @@ static void runCrashReportFlow(CrashReporter &crashReporter, QWidget *parent, in
     // NeverSend: skip silently (no dialog, nothing written or sent).
 }
 
+#ifdef Q_OS_WASM
+// Qt for WebAssembly paints from a posted event, after the browser's frame, and shows the result in the
+// next frame, which the next input then shares. Painting right after the input shows every frame.
+class WebApplication : public QApplication
+{
+public:
+    using QApplication::QApplication;
+
+    bool notify(QObject *receiver, QEvent *event) override
+    {
+        const bool isInput = receiver->isWindowType() && event->spontaneous() && event->isInputEvent();
+        const bool handled = QApplication::notify(receiver, event);
+        if (isInput) {
+            sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        }
+        return handled;
+    }
+};
+#endif
+
 int main(int argc, char *argv[])
 {
     // No custom unhandled-exception filter: sentry owns native crash capture on all
@@ -239,7 +260,11 @@ int main(int argc, char *argv[])
         "\033[0m[%{time yyyy-MM-dd h:mm:ss.zzz} "
         "%{if-debug}\033[36mD%{endif}%{if-info}\033[32mI%{endif}%{if-warning}\033[33mW%{endif}%{if-critical}\033[31mC%{"
         "endif}%{if-fatal}\033[1;31mF%{endif}\033[0m] [%{function}] - %{message} [%{file}:%{line}]");
+#ifdef Q_OS_WASM
+    WebApplication app(argc, argv);
+#else
     QApplication app(argc, argv);
+#endif
 
 #ifdef Q_OS_MACOS
     UrlSchemeEventFilter cockatriceFilter(QStringList{QStringLiteral("cockatrice")});
@@ -255,6 +280,9 @@ int main(int argc, char *argv[])
 #ifdef Q_OS_WASM
     // Qt 6.11 runs the menu of a menu bar's or a tool bar's overflow button in a nested event loop.
     Dialogs::popUpToolButtonMenus(&app);
+    // A browser reports wheel movement in pixels and Qt reads 120 of them as three lines: with six,
+    // a list travels about as far as a web page does.
+    QApplication::setWheelScrollLines(6);
 #endif
 
     QObject::connect(&app, &QApplication::lastWindowClosed, &app, &QApplication::quit);
