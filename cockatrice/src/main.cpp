@@ -66,6 +66,8 @@
 #ifdef Q_OS_WASM
 #include <QBackingStore>
 #include <QBasicTimer>
+#include <QFile>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QRect>
@@ -332,6 +334,12 @@ int main(int argc, char *argv[])
         // Set the QT_LOGGING_CONF environment variable
         qputenv("QT_LOGGING_CONF", configPath);
     }
+#ifdef Q_OS_WASM
+    // No file sits beside the program in a browser: the rules come from the copy in the resources.
+    if (QFile rules(QStringLiteral(":/resources/config/qtlogging.ini")); rules.open(QIODevice::ReadOnly)) {
+        QLoggingCategory::setFilterRules(QString::fromUtf8(rules.readAll()));
+    }
+#endif
 
     qSetMessagePattern(
         "\033[0m[%{time yyyy-MM-dd h:mm:ss.zzz} "

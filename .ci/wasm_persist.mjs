@@ -28,8 +28,9 @@ const noStorage = 'does not let the page store data'
 const loadFailed = 'could not be loaded'
 const mayDelete = text => text.includes('may delete') && text.includes('Export to device in the Deck Storage tab')
 const deck = 'decks/persist-smoke.cod'
+const deckName = 'persist smoke'
 const deckFile = '<?xml version="1.0" encoding="UTF-8"?>\n<cockatrice_deck version="1">\n' +
-  '    <deckname>persist smoke</deckname>\n    <comments></comments>\n</cockatrice_deck>\n'
+  `    <deckname>${deckName}</deckname>\n    <comments></comments>\n</cockatrice_deck>\n`
 const servers = 'settings/servers.ini'
 const intros = 'settings/featureIntros.ini'
 const testSound = 'sounds/Default/player_join.wav'
@@ -200,8 +201,9 @@ const openDeck = async page => {
   await until('no deck storage toolbar', () => page.evaluate(`${open}?.getBoundingClientRect().height > 0`), 10000)
   const bar = await page.evaluate(`(r => ({ x: r.x, y: r.y }))(${open}.getBoundingClientRect())`)
   // after a start the client loads every deck by itself, and until its list is filled a click selects no deck
-  const opened = `${deck}" with userRequest: true`
-  const loads = page.count(opened)
+  const opened = `[...${screen}.querySelectorAll('.qt-window-a11y-container input')]` +
+    `.filter(e => e.value === ${JSON.stringify(deckName)}).length`
+  const loads = await page.evaluate(opened)
   await until('the deck did not open', async () => {
     // the local deck list sits above its toolbar; its first row takes the Down key
     for (const type of ['mousePressed', 'mouseReleased']) {
@@ -212,7 +214,7 @@ const openDeck = async page => {
     }
     await page.evaluate(`${open}.click()`)
     await sleep(750)
-    return page.count(opened) > loads
+    return (await page.evaluate(opened)) > loads
   }, 15000)
   await sleep(1000)
 }
@@ -484,6 +486,13 @@ const checks = {
     const before = await shot()
     await until('the text cursor in the Settings search field did not blink: no repaint without an input event',
                 async () => (await shot()) !== before, 10000)
+  },
+
+  async m(state) {
+    const debugLines = state.page.count('\u001b[36mD\u001b[0m]')
+    if (debugLines > 0) {
+      throw new Error(`the client wrote ${debugLines} debug lines to the console: its logging rules are not applied`)
+    }
   },
 }
 
