@@ -7,10 +7,15 @@
 #ifndef HOME_STYLED_BUTTON_H
 #define HOME_STYLED_BUTTON_H
 #include <QColor>
+#include <QFont>
 #include <QPair>
+#include <QPixmap>
+#include <QPointF>
 #include <QPushButton>
+#include <QSize>
 #include <QString>
 #include <qtmetamacros.h>
+#include <tuple>
 
 class QWidget;
 
@@ -29,6 +34,9 @@ private slots:
 
 private:
     QPair<QColor, QColor> gradientColors;
+    QPixmap label;
+    QPointF labelPosition;
+    std::tuple<QString, QFont, QSize, qreal> labelKey;
 };
 
 #endif // HOME_STYLED_BUTTON_H
