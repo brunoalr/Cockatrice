@@ -1,5 +1,27 @@
 #include "settings_manager.h"
 
+#ifdef Q_OS_WASM
+#include <QHash>
+#include <memory>
+
+// A new QSettings checks its file, and in a browser that check is a call into JavaScript.
+// Only this process writes the file there, so each thread keeps one object per file for reading.
+static QSettings &settingsForReading(const QString &settingPath)
+{
+    thread_local QHash<QString, std::shared_ptr<QSettings>> perFile;
+    std::shared_ptr<QSettings> &settings = perFile[settingPath];
+    if (!settings) {
+        settings = std::make_shared<QSettings>(settingPath, QSettings::IniFormat);
+    }
+    return *settings;
+}
+#else
+static QSettings settingsForReading(const QString &settingPath)
+{
+    return QSettings(settingPath, QSettings::IniFormat);
+}
+#endif
+
 SettingsManager::SettingsManager(const QString &_settingPath,
                                  const QString &_defaultGroup,
                                  const QString &_defaultSubGroup,
@@ -111,7 +133,7 @@ void SettingsManager::deleteValue(const QString &name, const QString &group, con
 
 QVariant SettingsManager::getValue(const QString &name) const
 {
-    auto settings = getSettings();
+    auto &&settings = settingsForReading(settingPath);
 
     if (!defaultGroup.isEmpty()) {
         settings.beginGroup(defaultGroup);
@@ -136,7 +158,7 @@ QVariant SettingsManager::getValue(const QString &name) const
 
 QVariant SettingsManager::getValue(const QString &name, const QString &group, const QString &subGroup) const
 {
-    auto settings = getSettings();
+    auto &&settings = settingsForReading(settingPath);
 
     QString effectiveGroup = group.isEmpty() ? defaultGroup : group;
     QString effectiveSubGroup = subGroup.isEmpty() ? defaultSubGroup : subGroup;
@@ -167,7 +189,7 @@ QVariant SettingsManager::getValue(const QString &name,
                                    const QString &subGroup,
                                    const QVariant &defaultValue) const
 {
-    auto settings = getSettings();
+    auto &&settings = settingsForReading(settingPath);
 
     QString effectiveGroup = group.isEmpty() ? defaultGroup : group;
     QString effectiveSubGroup = subGroup.isEmpty() ? defaultSubGroup : subGroup;
