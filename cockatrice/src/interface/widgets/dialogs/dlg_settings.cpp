@@ -5,20 +5,29 @@
  */
 #include "dlg_settings.h"
 
+#include "../../../client/features/feature_intro.h"
 #include "../../../client/settings/cache_settings.h"
+#include "../feature_intro/feature_intro_badge.h"
 #include "../main.h"
 #include "../settings_page/abstract_settings_page.h"
+#include "../settings_page/general_settings_page.h"
+#include "../utility/non_blocking_dialogs.h"
+#include "dlg_whats_new.h"
 
 #include <QApplication>
+#include <QGridLayout>
+#include <QGroupBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QRect>
 #include <QScreen>
 #include <QSize>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtGlobal>
+#include <libcockatrice/settings/feature_intro_settings.h>
 #include <libcockatrice/settings/personal_settings.h>
 
 static constexpr int MIN_DIALOG_WIDTH = 750;
@@ -94,6 +103,77 @@ DlgSettings::DlgSettings(QWidget *parent) : QDialog(parent)
 void DlgSettings::setTab(int index)
 {
     settingsView->setTab(index);
+}
+
+void DlgSettings::openSetting(const QString &pageKey, const QString &query)
+{
+    settingsView->openSetting(SettingsView::pageForKey(pageKey), query);
+}
+
+void DlgSettings::setFeatureIntroService(FeatureIntroService *service)
+{
+    featureIntros = service;
+    if (featureIntros == nullptr) {
+        return;
+    }
+
+    if (auto *general = qobject_cast<GeneralSettingsPage *>(page(GeneralPage))) {
+        connect(general, &GeneralSettingsPage::whatsNewRequested, this, &DlgSettings::openWhatsNew);
+    }
+
+    attachFeatureIntroBadges();
+}
+
+void DlgSettings::attachFeatureIntroBadges()
+{
+    if (badgesAttached) {
+        return;
+    }
+    badgesAttached = true;
+
+    FeatureIntroSettings &introSettings = SettingsCache::instance().featureIntros();
+    for (const FeatureIntro &intro : FeatureIntro::catalog()) {
+        if (intro.settingsGroup.isEmpty()) {
+            continue;
+        }
+
+        AbstractSettingsPage *host = page(SettingsView::pageForKey(intro.settingsPage));
+        QGroupBox *group = host != nullptr ? host->findChild<QGroupBox *>(intro.settingsGroup) : nullptr;
+        auto *grid = group != nullptr ? qobject_cast<QGridLayout *>(group->layout()) : nullptr;
+        if (grid == nullptr) {
+            qCWarning(DlgSettingsLog) << "No grid settings group" << intro.settingsGroup << "for feature" << intro.id;
+            continue;
+        }
+
+        // Group layouts start at row 0, so open a header row for the badge: it
+        // belongs beside the group title, not on top of the first control.
+        for (int i = grid->count() - 1; i >= 0; --i) {
+            int row = 0;
+            int column = 0;
+            int rowSpan = 1;
+            int columnSpan = 1;
+            grid->getItemPosition(i, &row, &column, &rowSpan, &columnSpan);
+            QLayoutItem *item = grid->takeAt(i);
+            grid->addItem(item, row + 1, column, rowSpan, columnSpan, item->alignment());
+        }
+
+        auto *badge = new FeatureIntroBadge(intro.id, group);
+        grid->addWidget(badge, 0, 0, 1, qMax(1, grid->columnCount()), Qt::AlignRight);
+        connect(badge, &QToolButton::clicked, this, &DlgSettings::openWhatsNew);
+        connect(&introSettings, &FeatureIntroSettings::stateChanged, badge, &FeatureIntroBadge::refresh);
+        connect(&introSettings, &FeatureIntroSettings::globalEnabledChanged, badge, &FeatureIntroBadge::refresh);
+    }
+}
+
+void DlgSettings::openWhatsNew()
+{
+    if (featureIntros == nullptr) {
+        return;
+    }
+
+    auto *dlg = new DlgWhatsNew(featureIntros, this);
+    connect(dlg, &DlgWhatsNew::settingsRequested, this, &DlgSettings::openSetting);
+    Dialogs::open(dlg, {});
 }
 
 AbstractSettingsPage *DlgSettings::page(SettingsPage which) const
