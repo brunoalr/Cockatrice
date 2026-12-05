@@ -64,7 +64,17 @@
 #include <QLocale>
 #include <QMessageLogger>
 #ifdef Q_OS_WASM
+#include <QBackingStore>
+#include <QBasicTimer>
+#include <QPointer>
 #include <QRandomGenerator>
+#include <QRect>
+#include <QScopedValueRollback>
+#include <QTimerEvent>
+#include <QWidget>
+#include <QWindow>
+#include <chrono>
+#include <utility>
 #else
 #include <QNetworkInterface>
 #endif
@@ -212,8 +222,8 @@ static void runCrashReportFlow(CrashReporter &crashReporter, QWidget *parent, in
 }
 
 #ifdef Q_OS_WASM
-// Qt for WebAssembly paints from a posted event, after the browser's frame, and shows the result in the
-// next frame, which the next input then shares. Painting right after the input shows every frame.
+// Qt for WebAssembly paints at every update request, but the browser shows a window once per animation
+// frame. A top-level widget's request waits here for that frame, so a burst of input paints once per frame.
 class WebApplication : public QApplication
 {
 public:
@@ -221,13 +231,80 @@ public:
 
     bool notify(QObject *receiver, QEvent *event) override
     {
+        if (event->type() == QEvent::Expose) {
+            const QScopedValueRollback frame(inFrame, true);
+            deliverDeferred(receiver);
+            return QApplication::notify(receiver, event);
+        }
+        if (event->type() == QEvent::UpdateRequest && !inFrame && deferToFrame(receiver)) {
+            return true;
+        }
+
         const bool isInput = receiver->isWindowType() && event->spontaneous() && event->isInputEvent();
         const bool handled = QApplication::notify(receiver, event);
         if (isInput) {
+            // Sent now, the request this input posted gets the browser's next frame; left posted, it misses it.
             sendPostedEvents(nullptr, QEvent::UpdateRequest);
         }
         return handled;
     }
+
+protected:
+    void timerEvent(QTimerEvent *event) override
+    {
+        if (event->timerId() != noFrame.timerId()) {
+            QApplication::timerEvent(event);
+            return;
+        }
+        const QScopedValueRollback frame(inFrame, true);
+        deliverDeferred(nullptr);
+    }
+
+private:
+    bool deferToFrame(QObject *receiver)
+    {
+        auto *widget = qobject_cast<QWidget *>(receiver);
+        if (!widget || !widget->isWindow() || !widget->backingStore()) {
+            return false;
+        }
+        const QWindow *window = widget->windowHandle();
+        const bool paintsAgainInFrame = window && window->surfaceType() != QSurface::OpenGLSurface;
+        if (!paintsAgainInFrame || !window->isExposed()) {
+            return false;
+        }
+        if (!deferred.contains(widget)) {
+            deferred.append(widget);
+        }
+        // QWindow::requestUpdate() would repaint the whole widget; a one-pixel flush only asks for the frame.
+        widget->backingStore()->flush(QRect(0, 0, 1, 1));
+        if (!noFrame.isActive()) {
+            noFrame.start(NO_FRAME, this);
+        }
+        return true;
+    }
+
+    void deliverDeferred(const QObject *window)
+    {
+        for (const QPointer<QWidget> &widget : std::exchange(deferred, {})) {
+            if (!widget) {
+                continue;
+            }
+            if (window && widget->windowHandle() != window) {
+                deferred.append(widget);
+                continue;
+            }
+            QEvent request(QEvent::UpdateRequest);
+            sendEvent(widget, &request);
+        }
+        if (deferred.isEmpty()) {
+            noFrame.stop();
+        }
+    }
+
+    static constexpr std::chrono::milliseconds NO_FRAME{250};
+    QList<QPointer<QWidget>> deferred;
+    QBasicTimer noFrame;
+    bool inFrame = false;
 };
 #endif
 

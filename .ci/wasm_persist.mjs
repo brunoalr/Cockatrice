@@ -471,6 +471,14 @@ const checks = {
       `globalThis.cockatriceSound?.readyState > 0 && new URL(cockatriceSound.src).pathname.endsWith(${JSON.stringify('/' + testSound)})`), 10000)
     await until('the sound test loaded its sound and did not play it', () => second.evaluate('cockatriceSound.currentTime > 0'), 10000)
   },
+
+  async l(state) {
+    // (k) leaves the Settings dialog open with the text cursor in its search field
+    const shot = async () => (await state.page.send('Page.captureScreenshot', { format: 'png' })).data
+    const before = await shot()
+    await until('the text cursor in the Settings search field did not blink: no repaint without an input event',
+                async () => (await shot()) !== before, 10000)
+  },
 }
 
 setTimeout(() => {
