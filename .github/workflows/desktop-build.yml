@@ -1294,7 +1294,7 @@ jobs:
         run: |
           aqt=(pipx run --spec aqtinstall==3.3.0 aqt install-qt --outputdir "$RUNNER_TEMP/Qt")
           "${aqt[@]}" linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools
-          "${aqt[@]}" all_os wasm "$QT_VERSION" wasm_multithread -m qtwebsockets qtmultimedia qtshadertools qtimageformats
+          "${aqt[@]}" all_os wasm "$QT_VERSION" wasm_multithread -m qtwebsockets qtshadertools qtimageformats
           echo "QT_HOST_PATH=$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
           echo "QT_WASM_DIR=$RUNNER_TEMP/Qt/$QT_VERSION/wasm_multithread" >> "$GITHUB_ENV"
 

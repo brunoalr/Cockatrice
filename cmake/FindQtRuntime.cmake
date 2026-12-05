@@ -33,6 +33,10 @@ if(WITH_CLIENT)
       Quick
       QuickWidgets
   )
+  if(EMSCRIPTEN)
+    # The page plays the web client's sounds itself
+    list(REMOVE_ITEM _COCKATRICE_NEEDED Multimedia)
+  endif()
 endif()
 if(WITH_ORACLE)
   set(_ORACLE_NEEDED Concurrent Network Svg Widgets Xml)
