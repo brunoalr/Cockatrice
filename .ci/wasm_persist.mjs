@@ -473,8 +473,14 @@ const checks = {
   },
 
   async l(state) {
-    // (k) leaves the Settings dialog open with the text cursor in its search field
-    const shot = async () => (await state.page.send('Page.captureScreenshot', { format: 'png' })).data
+    // (k) leaves the Settings dialog open with the text cursor in its search field. The field has no
+    // accessible name: it is the first text field of the mirror that has a size.
+    const field = `[...${screen}.querySelectorAll('.qt-window-a11y-container input[type=text]')]` +
+      '.find(e => e.getBoundingClientRect().width > 100)'
+    await until('no search field in the Settings dialog', () => state.page.evaluate(`!!${field}`), 10000)
+    const clip = await state.page.evaluate(
+      `(r => ({ x: r.x, y: r.y, width: r.width, height: r.height, scale: 1 }))(${field}.getBoundingClientRect())`)
+    const shot = async () => (await state.page.send('Page.captureScreenshot', { format: 'png', clip })).data
     const before = await shot()
     await until('the text cursor in the Settings search field did not blink: no repaint without an input event',
                 async () => (await shot()) !== before, 10000)
