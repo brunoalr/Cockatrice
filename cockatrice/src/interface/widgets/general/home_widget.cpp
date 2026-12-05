@@ -446,27 +446,41 @@ void HomeWidget::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    if (!background.isNull()) {
-        QSize widgetSize = size() * devicePixelRatio();
-        QPixmap toDraw = background.scaled(widgetSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    const bool dim = SettingsCache::instance().appearance().getHomeTabBackgroundDim();
+    const qreal pixelRatio = devicePixelRatioF();
+    const std::tuple key(background.cacheKey(), size(), pixelRatio, dim);
+    if (backdropKey != key) {
+        backdropKey = key;
+        backdrop = QPixmap(size() * pixelRatio);
+        backdrop.setDevicePixelRatio(pixelRatio);
+        const bool artIsOpaque = !background.isNull() && !background.hasAlphaChannel();
+        backdrop.fill(artIsOpaque ? Qt::black : Qt::transparent);
+        QPainter backdropPainter(&backdrop);
+        backdropPainter.setRenderHint(QPainter::Antialiasing);
 
-        // Draw scaled background centered
-        QSize bgSize = toDraw.size();
-        QPoint topLeft((widgetSize.width() - bgSize.width()) / (devicePixelRatio() * 2), // undo scaling for painter
-                       (widgetSize.height() - bgSize.height()) / (devicePixelRatio() * 2));
+        if (!background.isNull()) {
+            QSize widgetSize = size() * devicePixelRatio();
+            QPixmap toDraw = background.scaled(widgetSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
 
-        painter.drawPixmap(topLeft, toDraw);
+            // Draw scaled background centered
+            QSize bgSize = toDraw.size();
+            QPoint topLeft((widgetSize.width() - bgSize.width()) / (devicePixelRatio() * 2), // undo scaling for painter
+                           (widgetSize.height() - bgSize.height()) / (devicePixelRatio() * 2));
+
+            backdropPainter.drawPixmap(topLeft, toDraw);
+        }
+
+        if (dim) {
+            // Draw translucent black overlay with rounded corners
+            QRectF overlayRect(5, 5, width() - 10, height() - 10);
+            QPainterPath roundedRectPath;
+            roundedRectPath.addRoundedRect(overlayRect, 20, 20);
+
+            QColor semiTransparentBlack(0, 0, 0, static_cast<int>(255 * 0.33));
+            backdropPainter.fillPath(roundedRectPath, semiTransparentBlack);
+        }
     }
-
-    if (SettingsCache::instance().appearance().getHomeTabBackgroundDim()) {
-        // Draw translucent black overlay with rounded corners
-        QRectF overlayRect(5, 5, width() - 10, height() - 10);
-        QPainterPath roundedRectPath;
-        roundedRectPath.addRoundedRect(overlayRect, 20, 20);
-
-        QColor semiTransparentBlack(0, 0, 0, static_cast<int>(255 * 0.33));
-        painter.fillPath(roundedRectPath, semiTransparentBlack);
-    }
+    painter.drawPixmap(0, 0, backdrop);
 
     // Card name overlay (above the attribution, bottom-right)
     QString cardName;
