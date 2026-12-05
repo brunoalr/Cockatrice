@@ -111,6 +111,21 @@ TEST(CardArtFit, NoPictureGivesNoPicture)
 {
     EXPECT_TRUE(CardArtUtils::fitCardPicture({}, QSize(100, 400), 1.0, true).isNull());
 }
+
+TEST(CardArtFit, CellPictureOfASidewaysCardIsNotSharedWithAnUprightOne)
+{
+    const QPixmap picture = greenCard();
+    const QSize area(100, 400);
+    EXPECT_EQ(QSize(100, 200), CardArtUtils::cardCellPicture(picture, makeCard(false), area, 1.0, false, true).size());
+    EXPECT_EQ(QSize(100, 50), CardArtUtils::cardCellPicture(picture, makeCard(true), area, 1.0, false, true).size());
+}
+
+TEST(CardArtFit, CellPictureOfASidewaysCardStaysAsStoredWhenRotationIsOff)
+{
+    const QPixmap picture = greenCard();
+    EXPECT_EQ(QSize(100, 200),
+              CardArtUtils::cardCellPicture(picture, makeCard(true), QSize(100, 400), 1.0, false, false).size());
+}
 } // namespace
 
 int main(int argc, char **argv)

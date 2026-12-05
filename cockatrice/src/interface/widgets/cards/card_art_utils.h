@@ -29,6 +29,13 @@ QPixmap rotateSidewaysLayoutArt(const QPixmap &art, const ExactCard &card);
 QPixmap cropCardArt(const QPixmap &art, const ExactCard &card);
 
 QPixmap fitCardPicture(const QPixmap &picture, const QSize &area, qreal devicePixelRatio, bool roundedCorners);
+
+QPixmap cardCellPicture(const QPixmap &picture,
+                        const ExactCard &card,
+                        const QSize &area,
+                        qreal devicePixelRatio,
+                        bool roundedCorners,
+                        bool rotateSideways);
 } // namespace CardArtUtils
 
 #endif // CARD_ART_UTILS_H

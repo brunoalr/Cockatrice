@@ -4,6 +4,7 @@
 
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmapCache>
 #include <QRect>
 #include <QSize>
 #include <QTransform>
@@ -67,5 +68,31 @@ QPixmap fitCardPicture(const QPixmap &picture, const QSize &area, qreal devicePi
     painter.drawPixmap(target, picture, QRectF(picture.rect()));
     painter.end();
     return fitted;
+}
+
+QPixmap cardCellPicture(const QPixmap &picture,
+                        const ExactCard &card,
+                        const QSize &area,
+                        qreal devicePixelRatio,
+                        bool roundedCorners,
+                        bool rotateSideways)
+{
+    const bool rotate = rotateSideways && card.getInfo().getUiAttributes().landscapeOrientation;
+    // Qt for WebAssembly repaints the whole grid at each scroll step, and scaling and clipping every
+    // card then costs a tenth of a second: the finished picture is kept.
+    const QString key = QStringLiteral("card_cell_%1_%2x%3_%4_%5%6")
+                            .arg(picture.cacheKey())
+                            .arg(area.width())
+                            .arg(area.height())
+                            .arg(devicePixelRatio)
+                            .arg(roundedCorners)
+                            .arg(rotate);
+    QPixmap cell;
+    if (!QPixmapCache::find(key, &cell)) {
+        cell = fitCardPicture(rotate ? rotateSidewaysLayoutArt(picture, card) : picture, area, devicePixelRatio,
+                              roundedCorners);
+        QPixmapCache::insert(key, cell);
+    }
+    return cell;
 }
 } // namespace CardArtUtils

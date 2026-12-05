@@ -10,7 +10,6 @@
 #include <QPaintDevice>
 #include <QPainter>
 #include <QPixmap>
-#include <QPixmapCache>
 #include <QRect>
 #include <QStyleOptionViewItem>
 #include <libcockatrice/card/printing/printing_info.h>
@@ -53,28 +52,10 @@ void CardPictureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
     }
 
     const CardsDisplaySettings &settings = SettingsCache::instance().cardsDisplay();
-    const bool rotate = settings.getAutoRotateSidewaysLayoutCards();
-    const bool rounded = settings.getRoundCardCorners();
-    const qreal ratio = painter->device()->devicePixelRatioF();
-
-    // Qt for WebAssembly repaints the whole grid at each scroll step, and scaling and clipping every
-    // card then costs a tenth of a second: the finished picture is kept.
-    const QString key = QStringLiteral("card_cell_%1_%2x%3_%4_%5%6")
-                            .arg(pixmap.cacheKey())
-                            .arg(cardArea.width())
-                            .arg(cardArea.height())
-                            .arg(ratio)
-                            .arg(rounded)
-                            .arg(rotate);
     // Fit the picture into the cell and center it, like CardInfoPictureWidget does.
-    QPixmap cell;
-    if (!QPixmapCache::find(key, &cell)) {
-        if (rotate) {
-            pixmap = CardArtUtils::rotateSidewaysLayoutArt(pixmap, card);
-        }
-        cell = CardArtUtils::fitCardPicture(pixmap, cardArea.size(), ratio, rounded);
-        QPixmapCache::insert(key, cell);
-    }
+    const QPixmap cell =
+        CardArtUtils::cardCellPicture(pixmap, card, cardArea.size(), painter->device()->devicePixelRatioF(),
+                                      settings.getRoundCardCorners(), settings.getAutoRotateSidewaysLayoutCards());
 
     const QSize pictureSize = cell.deviceIndependentSize().toSize();
     painter->drawPixmap(cardArea.center().x() - pictureSize.width() / 2,
