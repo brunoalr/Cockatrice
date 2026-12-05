@@ -32,8 +32,8 @@ public:
 private:
     QStringMap availableThemes;
     QMap<QString, QString> audioData;
-    QAudioOutput *audioOutput;
-    QMediaPlayer *player;
+    QAudioOutput *audioOutput = nullptr;
+    QMediaPlayer *player = nullptr;
 
 protected:
     void ensureThemeDirectoryExists();
