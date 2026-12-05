@@ -5,6 +5,7 @@
 #include "theme_config.h"
 #include "theme_icon_ink.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QChar>
 #include <QColor>
@@ -24,6 +25,7 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QPixmapCache>
+#include <QProxyStyle>
 #include <QSharedPointer>
 #include <QString>
 #include <QStringList>
@@ -56,6 +58,27 @@ static const QStringList DEFAULT_RESOURCE_PATHS = {":/resources"};
 // Defined below; forward-declared because isDarkMode() resolves the shipped
 // theme directory needed for the theme.cfg fallback.
 static QString systemThemesBasePath();
+
+#ifdef Q_OS_WASM
+// Every style but the macOS one scrolls a list by whole rows, and a browser sends wheel movement in
+// small pixel steps: by pixel, the list moves with each step.
+class PixelScrollStyle : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    int styleHint(StyleHint hint,
+                  const QStyleOption *option,
+                  const QWidget *widget,
+                  QStyleHintReturn *returnData) const override
+    {
+        if (hint == SH_ItemView_ScrollMode) {
+            return QAbstractItemView::ScrollPerPixel;
+        }
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
+};
+#endif
 
 struct PaletteColorInfo
 {
@@ -644,6 +667,9 @@ void ThemeManager::applyStyleAndPalette(const QString &themeName,
     if (!style) {
         style = QStyleFactory::create(usableDefaultStyle(defaultStyleName));
     }
+#ifdef Q_OS_WASM
+    style = new PixelScrollStyle(style);
+#endif
 
     // Base palette
     QPalette base;
