@@ -24,8 +24,8 @@
 #include <emscripten.h>
 #include <libcockatrice/settings/sound_settings.h>
 
-#define DEFAULT_THEME_NAME "Default"
-#define TEST_SOUND_FILENAME "player_join"
+static constexpr auto DEFAULT_THEME_NAME = "Default";
+static constexpr auto TEST_SOUND_FILENAME = "player_join";
 
 // Paths below the page, such as sounds/Default/tap_card.wav: the site serves what cockatrice/sounds holds.
 static const QStringList &servedSounds()
@@ -34,7 +34,7 @@ static const QStringList &servedSounds()
     return files;
 }
 
-SoundEngine::SoundEngine(QObject *parent) : QObject(parent), audioOutput(nullptr), player(nullptr)
+SoundEngine::SoundEngine(QObject *parent) : QObject(parent)
 {
     for (const QString &file : servedSounds()) {
         const QFileInfo info(file);
