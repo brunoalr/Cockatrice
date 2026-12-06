@@ -872,8 +872,15 @@ jobs:
           echo "=== ccache directory"
           du -sh "$CCACHE_DIR" 2>/dev/null || echo "(none)"
           echo "=== objects and archives"
-          find build -type f \( -name '*.o' -o -name '*.obj' -o -name '*.a' -o -name '*.lib' \) -exec du -k {} + 2>/dev/null \
-            | awk '{n++; s+=$1} END {printf "%d files, %.2f GB\n", n, s/1048576}'
+          # Existence guard: the step runs under `bash -eo pipefail` and always(), so when an
+          # earlier step fails before the build starts, find over a missing build directory
+          # would fail this step too and add a second, misleading error to the run.
+          if [[ -d build ]]; then
+            find build -type f \( -name '*.o' -o -name '*.obj' -o -name '*.a' -o -name '*.lib' \) -exec du -k {} + 2>/dev/null \
+              | awk '{n++; s+=$1} END {printf "%d files, %.2f GB\n", n, s/1048576}'
+          else
+            echo "(no build directory)"
+          fi
           echo "=== debug info level in use: '${COCKATRICE_DEBUG_INFO_LEVEL}'"
 
       - name: "Install sentry-cli"
