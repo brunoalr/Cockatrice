@@ -8,6 +8,7 @@
 #include <QRect>
 #include <QSize>
 #include <QTransform>
+#include <cmath>
 #include <libcockatrice/card/printing/exact_card.h>
 #include <qnamespace.h>
 
@@ -91,6 +92,14 @@ QPixmap cardCellPicture(const QPixmap &picture,
     if (!QPixmapCache::find(key, &cell)) {
         cell = fitCardPicture(rotate ? rotateSidewaysLayoutArt(picture, card) : picture, area, devicePixelRatio,
                               roundedCorners);
+#ifdef Q_OS_WASM
+        // An opaque window's image is RGBX-ordered there and a pixmap BGRA-ordered. Qt blends a picture of the
+        // window's order in one pass, but only at a whole ratio: at others the delegate keeps the smooth hint.
+        if (devicePixelRatio == std::floor(devicePixelRatio)) {
+            cell = QPixmap::fromImage(cell.toImage().convertToFormat(QImage::Format_RGBA8888_Premultiplied),
+                                      Qt::NoFormatConversion);
+        }
+#endif
         QPixmapCache::insert(key, cell);
     }
     return cell;
