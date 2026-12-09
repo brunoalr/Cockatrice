@@ -12,6 +12,7 @@
 #include <QPixmap>
 #include <QRect>
 #include <QStyleOptionViewItem>
+#include <cmath>
 #include <libcockatrice/card/printing/printing_info.h>
 
 CardPictureDelegate::CardPictureDelegate(CardDatabaseVisualDisplayModel *_model, QObject *parent)
@@ -53,13 +54,19 @@ void CardPictureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
 
     const CardsDisplaySettings &settings = SettingsCache::instance().cardsDisplay();
     // Fit the picture into the cell and center it, like CardInfoPictureWidget does.
+    const qreal ratio = painter->device()->devicePixelRatioF();
     const QPixmap cell =
-        CardArtUtils::cardCellPicture(pixmap, card, cardArea.size(), painter->device()->devicePixelRatioF(),
-                                      settings.getRoundCardCorners(), settings.getAutoRotateSidewaysLayoutCards());
+        CardArtUtils::cardCellPicture(pixmap, card, cardArea.size(), ratio, settings.getRoundCardCorners(),
+                                      settings.getAutoRotateSidewaysLayoutCards());
 
     const QSize pictureSize = cell.deviceIndependentSize().toSize();
+    // An item view paints with SmoothPixmapTransform, and under that hint Qt sends a picture through its generic
+    // span pipeline. At a whole device pixel ratio the cell is exactly at device size and loses nothing without it.
+    const bool smooth = painter->testRenderHint(QPainter::SmoothPixmapTransform);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, smooth && ratio != std::floor(ratio));
     painter->drawPixmap(cardArea.center().x() - pictureSize.width() / 2,
                         cardArea.center().y() - pictureSize.height() / 2, cell);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, smooth);
 }
 
 QSize CardPictureDelegate::sizeHint(const QStyleOptionViewItem & /*option*/, const QModelIndex & /*index*/) const
