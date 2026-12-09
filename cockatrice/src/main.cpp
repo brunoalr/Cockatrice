@@ -67,7 +67,9 @@
 #include <QBackingStore>
 #include <QBasicTimer>
 #include <QFile>
+#include <QImage>
 #include <QLoggingCategory>
+#include <QPaintDevice>
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QRect>
@@ -244,6 +246,9 @@ public:
 
         const bool isInput = receiver->isWindowType() && event->spontaneous() && event->isInputEvent();
         const bool handled = QApplication::notify(receiver, event);
+        if (event->type() == QEvent::UpdateRequest) {
+            useOpaquePixels(receiver);
+        }
         if (isInput) {
             // Sent now, the request this input posted gets the browser's next frame; left posted, it misses it.
             sendPostedEvents(nullptr, QEvent::UpdateRequest);
@@ -263,6 +268,33 @@ protected:
     }
 
 private:
+    // Qt for WebAssembly gives every window pixels with straight alpha, a format its raster engine blends through
+    // 64-bit colour, and clears them before each paint. An opaque window gets a format without alpha instead.
+    static void useOpaquePixels(QObject *receiver)
+    {
+        auto *widget = qobject_cast<QWidget *>(receiver);
+        if (!widget || !widget->isWindow() || widget->testAttribute(Qt::WA_TranslucentBackground) ||
+            !widget->backingStore()) {
+            return;
+        }
+        // A window that composes textures keeps holes with alpha 0 in its image for them to show through.
+        const QWindow *window = widget->windowHandle();
+        if (!window || window->surfaceType() != QSurface::RasterSurface) {
+            return;
+        }
+        QPaintDevice *device = widget->backingStore()->paintDevice();
+        if (!device || device->devType() != QInternal::Image || device->paintingActive()) {
+            return;
+        }
+        auto *pixels = static_cast<QImage *>(device);
+        if (pixels->format() == QImage::Format_RGBA8888) {
+            // A new image: one converted in place keeps its cached paint engine, which keeps the old format.
+            if (QImage opaque = pixels->convertToFormat(QImage::Format_RGBX8888); !opaque.isNull()) {
+                *pixels = std::move(opaque);
+            }
+        }
+    }
+
     bool deferToFrame(QObject *receiver)
     {
         auto *widget = qobject_cast<QWidget *>(receiver);
