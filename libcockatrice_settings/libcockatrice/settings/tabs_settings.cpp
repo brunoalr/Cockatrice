@@ -39,7 +39,13 @@ bool TabsSettings::getTabVisualDeckStorageOpen() const
 
 bool TabsSettings::getTabVisualDatabaseDisplayOpen() const
 {
-    return getValue("visualDatabaseDisplay", QString(), QString(), true).toBool();
+#ifdef Q_OS_WASM
+    // With this tab open on a full card database, switching on Qt's accessibility mirror freezes the page for minutes.
+    const bool openAtFirstStart = false;
+#else
+    const bool openAtFirstStart = true;
+#endif
+    return getValue("visualDatabaseDisplay", QString(), QString(), openAtFirstStart).toBool();
 }
 
 bool TabsSettings::getTabEdhRecOpen() const
