@@ -50,7 +50,6 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/card/database/card_database.h>
 #include <libcockatrice/card/database/card_database_manager.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/settings/cards_display_settings.h>
 #include <libcockatrice/settings/download_settings.h>
 #include <libcockatrice/settings/message_settings.h>
@@ -59,7 +58,6 @@
 #include <memory>
 
 ThemeManager *themeManager = nullptr;                           // NOSONAR: the client declares it extern and assigns it
-RNG_Abstract *rng = nullptr;                                    // NOSONAR: the client declares it extern and assigns it
 QSystemTrayIcon *trayIcon = nullptr;                            // NOSONAR: the client declares it extern and assigns it
 const QString translationPrefix = QStringLiteral("cockatrice"); // NOSONAR: the client declares it extern
 QString translationPath;                                        // NOSONAR: the client declares it extern

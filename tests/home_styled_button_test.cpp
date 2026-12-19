@@ -26,10 +26,8 @@
 #include <QImage>
 #include <QPair>
 #include <gtest/gtest.h>
-#include <libcockatrice/rng/rng_abstract.h>
 
 ThemeManager *themeManager = nullptr; // NOSONAR: the client declares it extern and assigns it
-RNG_Abstract *rng = nullptr;          // NOSONAR: the client declares it extern and assigns it
 
 namespace
 {

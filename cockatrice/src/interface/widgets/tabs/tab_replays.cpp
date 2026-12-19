@@ -715,7 +715,7 @@ void TabReplays::actSubmitReplayCode()
     Dialogs::getText(this, tr("Look up replay by share code"), tr("Replay share code"), "",
                      [this](const QString &code) {
                          Command_ReplaySubmitCode cmd;
-                         cmd.set_replay_code(code.toStdString());
+                         cmd.set_replay_code(code.trimmed().toStdString());
 
                          PendingCommand *pend = client->prepareSessionCommand(cmd);
                          connect(pend, &PendingCommand::finished, this, &TabReplays::submitReplayCodeFinished);

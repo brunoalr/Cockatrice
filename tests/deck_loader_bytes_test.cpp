@@ -26,11 +26,9 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_file_format.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <optional>
 
 ThemeManager *themeManager = nullptr; // NOSONAR: the client declares it extern and assigns it
-RNG_Abstract *rng = nullptr;          // NOSONAR: the client declares it extern and assigns it
 
 namespace
 {

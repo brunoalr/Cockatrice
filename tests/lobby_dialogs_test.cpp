@@ -38,11 +38,9 @@
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/server_message.pb.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <memory>
 
 ThemeManager *themeManager = nullptr; // NOSONAR: the client declares it extern and assigns it
-RNG_Abstract *rng = nullptr;          // NOSONAR: the client declares it extern and assigns it
 
 namespace
 {

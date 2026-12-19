@@ -746,10 +746,9 @@ void DeckEditorDeckDockWidget::actIncrementSelection()
 
 void DeckEditorDeckDockWidget::actSwapCard(const ExactCard &card, const QString &zoneName)
 {
-    QString providerId = card.getPrinting().getUuid();
-    QString collectorNumber = card.getPrinting().getProperty("num");
 
-    QModelIndex foundCard = getModel()->findCard(card.getName(), zoneName, providerId, collectorNumber);
+    QModelIndex foundCard =
+        getModel()->findCard(card.getName(), zoneName, DeckListModel::printingRefOf(card.getPrinting()));
     if (!foundCard.isValid()) {
         foundCard = getModel()->findCard(card.getName(), zoneName);
     }
@@ -980,26 +979,27 @@ void DeckEditorDeckDockWidget::addMoveToZoneMenu(QMenu *menu,
     // which frees what sourceCardIndex points to.
     const QString cardName =
         sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_NAME).data(Qt::EditRole).toString();
-    const QString providerId =
-        sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_PROVIDER_ID).data(Qt::DisplayRole).toString();
-    const QString collectorNumber =
-        sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_COLLECTOR_NUMBER).data(Qt::DisplayRole).toString();
+    const PrintingRef printing{
+        .setCode = sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_SET).data(Qt::DisplayRole).toString(),
+        .collectorNumber = sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_COLLECTOR_NUMBER)
+                               .data(Qt::DisplayRole)
+                               .toString(),
+        .providerId =
+            sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_PROVIDER_ID).data(Qt::DisplayRole).toString()};
 
     QAction *newZoneAction = moveMenu->addAction(tr("Create new zone and move &here..."));
-    connect(newZoneAction, &QAction::triggered, this,
-            [this, cardName, providerId, collectorNumber, currentBoardName, currentZoneName] {
-                DeckZoneDialog::promptToCreateZone(
-                    this, deckStateManager, currentBoardName,
-                    [this, cardName, currentZoneName, providerId, collectorNumber](const QString &zoneName) {
-                        // Re-find the card: the old index is no longer safe since rows were
-                        // rebuilt. Mirror DeckStateManager::decrementCard's re-find pattern.
-                        const QModelIndex refreshed =
-                            getModel()->findCard(cardName, currentZoneName, providerId, collectorNumber);
-                        if (refreshed.isValid()) {
-                            deckStateManager->moveCardToZone(refreshed, zoneName);
-                        }
-                    });
-            });
+    connect(newZoneAction, &QAction::triggered, this, [this, cardName, printing, currentBoardName, currentZoneName] {
+        DeckZoneDialog::promptToCreateZone(this, deckStateManager, currentBoardName,
+                                           [this, cardName, currentZoneName, printing](const QString &zoneName) {
+                                               // Re-find the card: the old index is no longer safe since rows were
+                                               // rebuilt. Mirror DeckStateManager::decrementCard's re-find pattern.
+                                               const QModelIndex refreshed =
+                                                   getModel()->findCard(cardName, currentZoneName, printing);
+                                               if (refreshed.isValid()) {
+                                                   deckStateManager->moveCardToZone(refreshed, zoneName);
+                                               }
+                                           });
+    });
 }
 
 void DeckEditorDeckDockWidget::addChangeBoardMenu(QMenu *menu, const QString &zoneName)

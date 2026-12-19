@@ -93,7 +93,7 @@ void IntentUrlParser::finishLink()
     }
     // Report the idle state once no link waits for an answer and no chain is queued, so that a
     // startup launch (which skipped its own connection for this URL) falls back to it.
-    if (!chainRunning && pendingChains.isEmpty()) {
+    if (state == State::Idle) {
         emit urlChainFinished(mainWindow->getRemoteClient()->getStatus() == StatusLoggedIn);
     }
 }
@@ -348,15 +348,15 @@ bool IntentUrlParser::isConnectedTo(const QString &hostname, const QString &port
 
 void IntentUrlParser::startNextChain()
 {
-    if (chainRunning || pendingChains.isEmpty()) {
+    if (state == State::Running || pendingChains.isEmpty()) {
         return;
     }
-    chainRunning = true;
+    setState(State::Running);
 
     PendingIntentChain &chain = pendingChains.first();
     if (chain.intents.isEmpty()) {
         pendingChains.removeFirst();
-        chainRunning = false;
+        setState(State::Idle);
         startNextChain();
         return;
     }
@@ -388,7 +388,7 @@ void IntentUrlParser::startNextChain()
 
 void IntentUrlParser::chainEnded(bool chainSucceeded)
 {
-    chainRunning = false;
+    setState(State::Idle);
     QObject::disconnect(chainBackstopConnection);
 
     const PendingIntentChain chain = pendingChains.takeFirst();
@@ -403,14 +403,20 @@ void IntentUrlParser::chainEnded(bool chainSucceeded)
 
     // Only report the terminal state once the queue has fully drained, so a
     // queued follow-up link keeps the startup fallback out of the picture.
-    if (pendingLinks.isEmpty() && !chainRunning && pendingChains.isEmpty()) {
+    if (pendingLinks.isEmpty() && state == State::Idle) {
         emit urlChainFinished(mainWindow->getRemoteClient()->getStatus() == StatusLoggedIn);
     }
 }
 
+void IntentUrlParser::setState(State next)
+{
+    Q_ASSERT(UrlParser::canTransition(state, next));
+    state = next;
+}
+
 void IntentUrlParser::onChainIntentDestroyed()
 {
-    if (!chainRunning) {
+    if (state == State::Idle) {
         return;
     }
     qCWarning(UrlParserLog) << "Share-link intent destroyed without a terminal signal; ending its chain";

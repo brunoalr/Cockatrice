@@ -24,11 +24,8 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <gtest/gtest.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <memory>
 #include <optional>
-
-RNG_Abstract *rng = nullptr; // NOSONAR: the client declares it extern and assigns it
 
 namespace
 {

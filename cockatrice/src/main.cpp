@@ -38,7 +38,6 @@
 #include "interface/widgets/utility/non_blocking_dialogs.h"
 #include "interface/window_main.h"
 #include "libcockatrice/card/database/card_database.h"
-#include "libcockatrice/rng/rng_abstract.h"
 #ifndef Q_OS_WASM
 #include "single_instance_manager.h"
 #endif
@@ -96,19 +95,16 @@
 #include <algorithm>
 #include <cstdlib>
 #include <libcockatrice/card/database/card_database_manager.h>
-#include <libcockatrice/rng/rng_sfmt.h>
 #include <libcockatrice/settings/card_database_settings.h>
 #include <libcockatrice/settings/interface_settings.h>
 #include <libcockatrice/settings/network_settings.h>
 #include <libcockatrice/settings/personal_settings.h>
-#include <libcockatrice/utility/cryptoutil.h>
 #include <libcockatrice/utility/translation_loader.h>
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <qsystemdetection.h>
 
 QTranslator *translator, *qtTranslator;
-RNG_Abstract *rng;
 SoundEngine *soundEngine;
 QSystemTrayIcon *trayIcon;
 ThemeManager *themeManager;
@@ -588,7 +584,6 @@ int main(int argc, char *argv[])
     // memory, so there an unclean exit is never reported at the next start.
     const bool uncleanExit = crashReporter.beginSession(crashDatabasePath);
 
-    rng = new RNG_SFMT(CryptoUtil::randomUInt64());
     themeManager = new ThemeManager;
     soundEngine = new SoundEngine;
 
@@ -774,7 +769,6 @@ int main(int argc, char *argv[])
     int ret = app.exec(); // blocking-ok: the application's own event loop
 
     qCInfo(MainLog) << "Event loop finished, terminating...";
-    delete rng;
     PingPixmapGenerator::clear();
     CountryPixmapGenerator::clear();
     UserLevelPixmapGenerator::clear();

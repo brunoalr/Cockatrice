@@ -27,12 +27,9 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <gtest/gtest.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/settings/deck_editor_settings.h>
 #include <memory>
 #include <optional>
-
-RNG_Abstract *rng = nullptr; // NOSONAR: the client declares it extern and assigns it
 
 namespace
 {

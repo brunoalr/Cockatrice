@@ -32,10 +32,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/game/board/counter_state.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <memory>
-
-RNG_Abstract *rng = nullptr; // NOSONAR: the client declares it extern and assigns it
 
 namespace
 {

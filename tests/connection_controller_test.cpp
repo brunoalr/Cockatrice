@@ -40,14 +40,12 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/network/client/remote/remote_client.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/settings/servers_settings.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <memory>
 #include <optional>
 
 ThemeManager *themeManager = nullptr; // NOSONAR: the client declares it extern and assigns it
-RNG_Abstract *rng = nullptr;          // NOSONAR: the client declares it extern and assigns it
 
 namespace
 {

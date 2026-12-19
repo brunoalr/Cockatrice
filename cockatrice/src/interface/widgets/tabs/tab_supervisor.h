@@ -112,6 +112,9 @@ private:
     QMenu *tabsMenu;
     TabHome *tabHome;
     TabDeckStorageVisual *tabVisualDeckStorage;
+    TabVisualDatabaseDisplay *tabVisualDatabaseDisplay;
+    TabEdhRecMain *tabEdhRecMain;
+    TabArchidekt *tabArchidekt;
     TabServer *tabServer;
     TabAccount *tabAccount;
     TabDeckStorage *tabDeckStorage;
@@ -231,6 +234,9 @@ public slots:
     void switchToFirstAvailableNetworkTab();
     void maximizeMainWindow();
     void actTabVisualDeckStorage(bool checked);
+    void actTabVisualDatabaseDisplay(bool checked);
+    void actTabEdhRec(bool checked);
+    void actTabArchidekt(bool checked);
     void actTabReplays(bool checked);
     void openTabServer();
     void addRoomTab(const ServerInfo_Room &info, bool setCurrent);

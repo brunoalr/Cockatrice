@@ -1,6 +1,8 @@
 #ifndef COCKATRICE_URL_PARSER_H
 #define COCKATRICE_URL_PARSER_H
 
+#include "intent_url_parser_state.h"
+
 #include <QList>
 #include <QMetaObject>
 #include <QObject>
@@ -51,6 +53,8 @@ class IntentUrlParser : public QObject
     Q_OBJECT
 
 public:
+    using State = IntentUrlParserState;
+
     IntentUrlParser(QObject *parent, MainWindow *mainWindow);
     void handle(const QString &urlStr);
 
@@ -75,12 +79,13 @@ private:
     void onChainIntentDestroyed();
     void restorePreviousServer(const PendingIntentChain &chain);
     void restoreToPreviousServer(const PendingIntentChain &chain);
+    void setState(State next);
 
     MainWindow *mainWindow;
     // A link waits here until the one before it is parsed and answered, so their questions come one at a time.
     QStringList pendingLinks;
     QList<PendingIntentChain> pendingChains;
-    bool chainRunning = false;
+    State state = State::Idle;
     // Disconnects the destroyed-signal backstop once a chain ends, so an old
     // intent's deferred deletion cannot end the chain that runs after it.
     QMetaObject::Connection chainBackstopConnection;
