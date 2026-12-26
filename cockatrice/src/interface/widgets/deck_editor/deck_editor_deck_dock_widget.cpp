@@ -840,8 +840,8 @@ void DeckEditorDeckDockWidget::decklistCustomMenu(QPoint point)
         sourceIndex.isValid() && !isCustomZoneRow && !isBoardZoneRow && !getModel()->hasChildren(sourceIndex);
 
     // Walk the row up to its top-level node to find the hosting board. Cards in
-    // the tokens board cannot be moved (moveCardToZone bails for it), so the
-    // move menu is skipped for them.
+    // the tokens board cannot be moved (moveCardsToZone filters them out), so
+    // the move menu is skipped for them.
     QString currentBoardName;
     QModelIndex board = sourceIndex.parent();
     while (board.isValid() && board.parent().isValid()) {
@@ -853,7 +853,13 @@ void DeckEditorDeckDockWidget::decklistCustomMenu(QPoint point)
 
     if (isCardRow) {
         if (currentBoardName != DECK_ZONE_TOKENS) {
-            addMoveToZoneMenu(menu.get(), sourceIndex, currentBoardName);
+            // A right-click inside the selection acts on every selected card;
+            // a right-click outside it acts on the clicked row only.
+            const QModelIndexList selectedIndices = getSelectedCardNodeSourceIndices();
+            const QModelIndex clickedIndex = sourceIndex.siblingAtColumn(DeckListModelColumns::CARD_AMOUNT);
+            const QModelIndexList moveIndices =
+                selectedIndices.contains(clickedIndex) ? selectedIndices : QModelIndexList{sourceIndex};
+            addMoveToZoneMenu(menu.get(), moveIndices, currentBoardName);
             menu->addSeparator();
         }
     } else if (isCustomZoneRow) {
@@ -922,33 +928,74 @@ void DeckEditorDeckDockWidget::decklistCustomMenu(QPoint point)
     menu.release()->popup(deckView->mapToGlobal(point));
 }
 
-void DeckEditorDeckDockWidget::addMoveToZoneMenu(QMenu *menu,
-                                                 const QModelIndex &sourceCardIndex,
-                                                 const QString &currentBoardName)
+/** @brief What identifies a card row once the model tree around it may be rebuilt. */
+struct CardIdentity
 {
-    // The card's current *zone*, derived with the same ancestor walk as
-    // DeckStateManager::moveCardToZone (nearest custom-zone ancestor, else the
-    // top-level board/zone): a card inside "Removal" under the maindeck lives in
-    // "Removal", not "main". Comparing against that instead of the board keeps
-    // the enabled state and the same-zone no-op consistent with the move logic.
+    QString cardName;
+    PrintingRef printing;
     QString currentZoneName;
-    for (QModelIndex ancestor = sourceCardIndex.parent(); ancestor.isValid(); ancestor = ancestor.parent()) {
+};
+
+/**
+ * @brief Returns the zone a card row lives in: the nearest custom-zone ancestor,
+ * else the nearest top-level zone (board zone or legacy zone).
+ */
+static QString zoneNameForCardIndex(const QModelIndex &index)
+{
+    for (QModelIndex ancestor = index.parent(); ancestor.isValid(); ancestor = ancestor.parent()) {
         if (ancestor.data(DeckRoles::IsCustomZoneRole).toBool() || !ancestor.parent().isValid()) {
-            currentZoneName = ancestor.siblingAtColumn(DeckListModelColumns::CARD_NAME).data(Qt::EditRole).toString();
-            break;
+            return ancestor.siblingAtColumn(DeckListModelColumns::CARD_NAME).data(Qt::EditRole).toString();
         }
     }
+    return {};
+}
 
-    const auto addMoveAction =
-        [this, card = QPersistentModelIndex(sourceCardIndex)](QMenu *targetMenu, const QString &targetZoneName,
-                                                              const QString &label, bool enabled) {
-            QAction *action = targetMenu->addAction(label);
-            action->setEnabled(enabled);
-            if (enabled) {
-                connect(action, &QAction::triggered, this,
-                        [this, card, targetZoneName] { deckStateManager->moveCardToZone(card, targetZoneName); });
-            }
-        };
+/**
+ * @brief Snapshots the identity of every card row in @a indices, skipping invalid
+ * and non-card rows.
+ */
+static QList<CardIdentity> cardIdentitiesOf(const QModelIndexList &indices)
+{
+    QList<CardIdentity> identities;
+    identities.reserve(indices.size());
+    for (const QModelIndex &index : indices) {
+        if (!index.isValid() || !index.data(DeckRoles::IsCardRole).toBool()) {
+            continue;
+        }
+        identities.append(CardIdentity{
+            .cardName = index.siblingAtColumn(DeckListModelColumns::CARD_NAME).data(Qt::EditRole).toString(),
+            .printing =
+                PrintingRef{
+                    .setCode = index.siblingAtColumn(DeckListModelColumns::CARD_SET).data(Qt::DisplayRole).toString(),
+                    .collectorNumber = index.siblingAtColumn(DeckListModelColumns::CARD_COLLECTOR_NUMBER)
+                                           .data(Qt::DisplayRole)
+                                           .toString(),
+                    .providerId =
+                        index.siblingAtColumn(DeckListModelColumns::CARD_PROVIDER_ID).data(Qt::DisplayRole).toString(),
+                },
+            .currentZoneName = zoneNameForCardIndex(index),
+        });
+    }
+    return identities;
+}
+
+void DeckEditorDeckDockWidget::addMoveToZoneMenu(QMenu *menu,
+                                                 const QModelIndexList &sourceCardIndices,
+                                                 const QString &currentBoardName)
+{
+    const QList<QPersistentModelIndex> cards(sourceCardIndices.cbegin(), sourceCardIndices.cend());
+
+    const auto addMoveAction = [this, sourceCardIndices, cards](QMenu *targetMenu, const QString &targetZoneName,
+                                                                const QString &label) {
+        QAction *action = targetMenu->addAction(label);
+        const bool enabled = deckStateManager->canMoveCardsToZone(sourceCardIndices, targetZoneName);
+        action->setEnabled(enabled);
+        if (enabled) {
+            connect(action, &QAction::triggered, this, [this, cards, targetZoneName] {
+                deckStateManager->moveCardsToZone(QModelIndexList(cards.cbegin(), cards.cend()), targetZoneName);
+            });
+        }
+    };
 
     const auto tree = deckStateManager->getDeckListShared()->getTree();
 
@@ -960,45 +1007,45 @@ void DeckEditorDeckDockWidget::addMoveToZoneMenu(QMenu *menu,
 
         // Boards with zones nest their children so no two menu entries share a
         // visible name: "Maindeck ▸ { Maindeck (whole board), Removal, … }".
-        // The board the card already lives on is marked instead of offered.
+        // An entry is enabled when at least one selected card would move.
         if (!customZones.isEmpty()) {
             QMenu *boardSubmenu = moveMenu->addMenu(boardLabel);
-            addMoveAction(boardSubmenu, boardName, boardLabel, boardName != currentZoneName);
+            addMoveAction(boardSubmenu, boardName, boardLabel);
             for (const auto *customZone : customZones) {
-                addMoveAction(boardSubmenu, customZone->getName(), customZone->getName(),
-                              customZone->getName() != currentZoneName);
+                addMoveAction(boardSubmenu, customZone->getName(), customZone->getName());
             }
         } else {
-            addMoveAction(moveMenu, boardName, boardLabel, boardName != currentZoneName);
+            addMoveAction(moveMenu, boardName, boardLabel);
         }
     }
 
     moveMenu->addSeparator();
 
-    // Read the card's identity now: creating the zone rebuilds the model tree,
-    // which frees what sourceCardIndex points to.
-    const QString cardName =
-        sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_NAME).data(Qt::EditRole).toString();
-    const PrintingRef printing{
-        .setCode = sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_SET).data(Qt::DisplayRole).toString(),
-        .collectorNumber = sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_COLLECTOR_NUMBER)
-                               .data(Qt::DisplayRole)
-                               .toString(),
-        .providerId =
-            sourceCardIndex.siblingAtColumn(DeckListModelColumns::CARD_PROVIDER_ID).data(Qt::DisplayRole).toString()};
+    // Read the cards' identities now: creating the zone rebuilds the model tree,
+    // which frees what the indexes point to.
+    const QList<CardIdentity> identities = cardIdentitiesOf(sourceCardIndices);
 
     QAction *newZoneAction = moveMenu->addAction(tr("Create new zone and move &here..."));
-    connect(newZoneAction, &QAction::triggered, this, [this, cardName, printing, currentBoardName, currentZoneName] {
-        DeckZoneDialog::promptToCreateZone(this, deckStateManager, currentBoardName,
-                                           [this, cardName, currentZoneName, printing](const QString &zoneName) {
-                                               // Re-find the card: the old index is no longer safe since rows were
-                                               // rebuilt. Mirror DeckStateManager::decrementCard's re-find pattern.
-                                               const QModelIndex refreshed =
-                                                   getModel()->findCard(cardName, currentZoneName, printing);
-                                               if (refreshed.isValid()) {
-                                                   deckStateManager->moveCardToZone(refreshed, zoneName);
-                                               }
-                                           });
+    connect(newZoneAction, &QAction::triggered, this, [this, identities, currentBoardName] {
+        if (identities.isEmpty()) {
+            return;
+        }
+
+        DeckZoneDialog::promptToCreateZone(
+            this, deckStateManager, currentBoardName, [this, identities](const QString &zoneName) {
+                // Re-find the cards: the old indexes are no longer safe since rows were
+                // rebuilt. Mirror DeckStateManager::decrementCard's re-find pattern.
+                QModelIndexList refreshed;
+                for (const CardIdentity &identity : identities) {
+                    const QModelIndex index =
+                        getModel()->findCard(identity.cardName, identity.currentZoneName, identity.printing);
+                    if (index.isValid()) {
+                        refreshed.append(index);
+                    }
+                }
+
+                deckStateManager->moveCardsToZone(refreshed, zoneName);
+            });
     });
 }
 

@@ -23,6 +23,7 @@
 #include <QMap>
 #include <QSignalSpy>
 #include <QString>
+#include <QStringList>
 #include <memory>
 
 namespace
@@ -166,6 +167,30 @@ TEST_F(CardDatabaseVisualDisplayModelTest, RebuildsByItselfWhenTheProxyGainsARow
 
     ASSERT_TRUE(!rebuilt.isEmpty() || rebuilt.wait(5000));
     EXPECT_EQ(rowsBefore + 1, visualModel->rowCount());
+}
+
+TEST_F(CardDatabaseVisualDisplayModelTest, SortsByManaValueBeforeManaCost)
+{
+    const auto addCard = [this](const QString &manaValue, const QString &manaCost) {
+        CardInfoPtr card = makeCard(manaCost, {{"MANA", 1}});
+        card->setProperty("cmc", manaValue);
+        card->setProperty("manacost", manaCost);
+        db->addCard(card);
+    };
+    addCard("10", "10");
+    addCard("3", "BRG");
+    addCard("2", "WW");
+    addCard("4", "3B");
+    addCard("2", "1G");
+
+    displayModel->sort(CardDatabaseModel::ManaCostColumn);
+    visualModel->setSetFilterTerms({"MANA"});
+
+    QStringList manaCosts;
+    for (int row = 0; row < visualModel->rowCount(); ++row) {
+        manaCosts.append(visualModel->cardAt(row).getName());
+    }
+    EXPECT_EQ(manaCosts, (QStringList{"1G", "WW", "BRG", "3B", "10"}));
 }
 
 TEST_F(CardDatabaseVisualDisplayModelTest, ReportsTheCardNameForDisplayAndAccessibleText)

@@ -95,7 +95,7 @@ void AbstractCounter::delCounter()
 void AbstractCounter::retranslateUi()
 {
     if (aSet) {
-        aSet->setText(tr("&Set counter..."));
+        aSet->setText(tr("Set counter..."));
     }
 }
 
