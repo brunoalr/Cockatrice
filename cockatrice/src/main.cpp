@@ -57,6 +57,7 @@
 #include <QDebug>
 #include <QEvent>
 #include <QFileInfo>
+#include <QFontInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QList>
@@ -713,6 +714,7 @@ int main(int argc, char *argv[])
 
     ui.show();
     qCInfo(MainLog) << "ui.show() finished";
+    qCInfo(MainLog) << "Interface font:" << QFontInfo(QApplication::font()).family();
 
     // Crash-report flow: the trigger is --simulate-crash or an unclean previous exit
     // (leftover session lock; the old %LOCALAPPDATA%/CrashDumps .dmp scan is gone with

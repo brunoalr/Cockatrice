@@ -1362,6 +1362,8 @@ jobs:
           CHROME_FLAGS: --no-sandbox
           # No card database sits beside this page: the client must say so and still start
           WASM_SMOKE_CARDS: missing
+          # A page has no theme directory: the client must find the Fusion theme's font in what the build embeds
+          WASM_SMOKE_INTERFACE_FONT: Fira Sans
         run: .ci/wasm_smoke.sh build/cockatrice cockatrice.html
 
       # The steps below read the two variables: the site gets this one small font, and the start-up checks wait for it

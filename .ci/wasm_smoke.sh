@@ -43,6 +43,10 @@ font_expected=
 if [[ -n ${WASM_SMOKE_FONT:-} ]]; then
   font_expected="Fallback font registered: \"$WASM_SMOKE_FONT\""
 fi
+interface_font_expected=
+if [[ -n ${WASM_SMOKE_INTERFACE_FONT:-} ]]; then
+  interface_font_expected="Interface font: \"$WASM_SMOKE_INTERFACE_FONT\""
+fi
 if [[ ${WASM_SMOKE_PERSIST:-0} == 1 && ${WASM_SMOKE_ISOLATION_HEADERS:-1} == 0 ]]; then
   echo "WASM_SMOKE_PERSIST=1 reloads the page, and WASM_SMOKE_ISOLATION_HEADERS=0 expects exactly two page loads: set one of them only" >&2
   exit 3
@@ -87,13 +91,14 @@ for ((second = 0; second <= start_seconds + settle_seconds; second++)); do
   fi
   if [[ -z $started_at ]] && grep -aqE "$started" "$log"; then
     started_at=$second
-    if [[ -n $expected$font_expected ]]; then
-      result="started, but no line matched '$expected' and '$font_expected'"
+    if [[ -n $expected$font_expected$interface_font_expected ]]; then
+      result="started, but no line matched '$expected' and '$font_expected' and '$interface_font_expected'"
     fi
   fi
   if [[ -n $started_at ]] && ((second - started_at >= settle_seconds)) &&
     { [[ -z $expected ]] || grep -aqE "$expected" "$log"; } &&
-    { [[ -z $font_expected ]] || grep -aqF "$font_expected" "$log"; }; then
+    { [[ -z $font_expected ]] || grep -aqF "$font_expected" "$log"; } &&
+    { [[ -z $interface_font_expected ]] || grep -aqF "$interface_font_expected" "$log"; }; then
     result=started
     break
   fi
