@@ -673,6 +673,17 @@ if(EMSCRIPTEN)
     APPEND
     PROPERTY LINK_DEPENDS ${persist_script}
   )
+  # The other shipped themes are not in a page: their font files alone would list them as themes without a look
+  qt_add_resources(
+    cockatrice
+    web_themes
+    PREFIX
+    /themes
+    BASE
+    themes
+    FILES
+    themes/Fusion/fonts.toml
+  )
 endif()
 
 if(WITH_GUI_TEST)

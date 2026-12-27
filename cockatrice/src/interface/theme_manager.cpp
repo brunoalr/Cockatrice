@@ -375,9 +375,13 @@ QString ThemeManager::writableThemeDir(const QString &themeName)
     return dirPath;
 }
 
-// System (read-only) themes location, relative to the application binary.
+// System (read-only) themes location.
 static QString systemThemesBasePath()
 {
+#ifdef Q_OS_WASM
+    // A page has no directory beside the program: the build embeds the shipped theme files it uses
+    return QStringLiteral(":/themes");
+#else
     QString base = qApp->applicationDirPath();
 #ifdef Q_OS_MACOS
     base += "/../Resources/themes";
@@ -387,6 +391,7 @@ static QString systemThemesBasePath()
     base += "/../share/cockatrice/themes";
 #endif
     return base;
+#endif
 }
 
 QStringMap &ThemeManager::getAvailableThemes()
